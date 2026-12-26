@@ -1,0 +1,109 @@
+{
+  "study": "synthetic, seeded author figures; engineering checks, not human data",
+  "versions": {
+    "matplotlib": "3.10.8",
+    "pymupdf": "1.26.6",
+    "pillow": "13.0.0",
+    "numpy": "2.3.5"
+  },
+  "filter_counts": {
+    "before": {
+      "markers_match_source": 5,
+      "path_subpaths": 1,
+      "marker_5h": false,
+      "marker_8h": 0,
+      "all_series_markers": 17
+    },
+    "after": {
+      "markers_match_source": 5,
+      "path_subpaths": 2,
+      "marker_5h": false,
+      "marker_8h": 0,
+      "all_series_markers": 17
+    },
+    "96dpi": {
+      "raster_pixels": [
+        322,
+        231
+      ],
+      "changed_pixels": 284,
+      "bbox_px_exclusive_max": [
+        88,
+        96,
+        178,
+        161
+      ],
+      "max_changed_pixel_distance_from_removed_segment_pt": 0.9816,
+      "outside_stroke_plus_antialias_bound": 0
+    },
+    "300dpi": {
+      "raster_pixels": [
+        1004,
+        721
+      ],
+      "changed_pixels": 1825,
+      "bbox_px_exclusive_max": [
+        278,
+        303,
+        553,
+        501
+      ],
+      "max_changed_pixel_distance_from_removed_segment_pt": 0.6617,
+      "outside_stroke_plus_antialias_bound": 0
+    }
+  },
+  "signal_ratios": {
+    "before": {
+      "estimates_match_source": {
+        "Run A": 1.35,
+        "Run B": 2.3,
+        "Run C": 1.55
+      },
+      "visible_upper_bounds": {
+        "Run A": "cap at 2.1",
+        "Run B": "cap at 4",
+        "Run C": "cap at 4"
+      }
+    },
+    "after": {
+      "estimates_match_source": {
+        "Run A": 1.35,
+        "Run B": 2.3,
+        "Run C": 1.55
+      },
+      "visible_upper_bounds": {
+        "Run A": "cap at 2.1",
+        "Run B": "offscale at 4, labeled 7.5",
+        "Run C": "cap at 4"
+      }
+    },
+    "96dpi": {
+      "raster_pixels": [
+        322,
+        182
+      ],
+      "changed_pixels": 92,
+      "bbox_px_exclusive_max": [
+        258,
+        63,
+        289,
+        71
+      ],
+      "outside_B_upper_mark_and_label": 0
+    },
+    "300dpi": {
+      "raster_pixels": [
+        1004,
+        567
+      ],
+      "changed_pixels": 544,
+      "bbox_px_exclusive_max": [
+        809,
+        196,
+        902,
+        222
+      ],
+      "outside_B_upper_mark_and_label": 0
+    }
+  }
+}

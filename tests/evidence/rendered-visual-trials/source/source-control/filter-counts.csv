@@ -1,0 +1,19 @@
+series,visit_h,particles_per_field,visit_status
+Inlet,0,11,scheduled
+Inlet,2,13,scheduled
+Inlet,5,12,scheduled
+Inlet,8,10,scheduled
+Inlet,12,12,scheduled
+Inlet,16,13,scheduled
+Outlet,0,6,scheduled
+Outlet,2,8,scheduled
+Outlet,5,,not scheduled
+Outlet,8,0,scheduled
+Outlet,12,4,scheduled
+Outlet,16,6,scheduled
+Side port,0,2,scheduled
+Side port,2,4,scheduled
+Side port,5,7,scheduled
+Side port,8,5,scheduled
+Side port,12,7,scheduled
+Side port,16,8,scheduled

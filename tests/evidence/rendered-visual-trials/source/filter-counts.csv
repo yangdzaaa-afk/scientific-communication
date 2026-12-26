@@ -1,0 +1,19 @@
+series,visit_h,particles_per_field
+Inlet,0,11
+Inlet,2,13
+Inlet,5,12
+Inlet,8,10
+Inlet,12,12
+Inlet,16,13
+Outlet,0,6
+Outlet,2,8
+Outlet,5,
+Outlet,8,0
+Outlet,12,4
+Outlet,16,6
+Side port,0,2
+Side port,2,4
+Side port,5,7
+Side port,8,5
+Side port,12,7
+Side port,16,8
