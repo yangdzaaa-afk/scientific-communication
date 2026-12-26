@@ -1,2 +1,3 @@
 Author request: Review this simple flow schematic for a methods section outside catalysis. I need an accurate, understandable reader-facing diagram rather than a glossy illustration. Do not use software to edit the figure, only describe precisely which change is needed.
+Attached reference: flow_source.png.
 Source protocol (synthetic): One mixed sample S is split into A and B. A is filtered then measured. B bypasses filtration and is measured independently. Measurements are compared in the same analysis; the material itself does not merge. A gray dotted arrow represents analytical comparison, a black solid arrow represents material transfer.
