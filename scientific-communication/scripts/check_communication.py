@@ -142,6 +142,10 @@ def issues_for(doc: Any) -> list[dict[str, str]]:
         if val.get("status") not in REVIEW or not nonblank(val.get("location")):
             add("invalid_review", pos, "Require issue status and location.")
         links(f"{pos}/intended_claim_ids", val.get("intended_claim_ids", []), claims, empty_ok=True)
+        if val.get("status") == "needs_revision":
+            add("open_review_issue", pos, f"Review at {val.get('location')} records an unresolved mismatch; consult its evidence and action.", "warning")
+        elif val.get("status") == "unverified":
+            add("unverified_review", pos, f"Review at {val.get('location')} is not yet verified; do not treat the check as completed.", "warning")
         if val.get("status") == "verified" and not nonblank(val.get("evidence")):
             add("unproved_review", pos, "The record must identify actual evidence for a verified status.")
     return issues

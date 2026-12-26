@@ -80,6 +80,31 @@ class ContractTest(unittest.TestCase):
         self.assertEqual({x['field'] for x in r['representation_changes']},{'medium','evidence_location'})
         self.assertEqual(r['status'],'review_required')
 
+    def test_poster_denominator_review_is_not_a_claim_change(self):
+        old=make()
+        old['claims']=[dict(id='rate',subject='marsh',metric='detected bat pass rate',value=3,
+                            unit='passes per valid recorder-night',conditions='12 valid recorder-nights',
+                            strength='derived',evidence_ids=['S1'],scope='marsh only')]
+        old['sources'][0]['location']='effort table: 36 passes, 12 valid recorder-nights, 4 deployed recorders'
+        old['representations'][0].update(medium='poster',claim_ids=['rate'])
+        new=copy.deepcopy(old)
+        new['reviews']=[dict(id='D',status='needs_revision',location='poster, result line',
+                             intended_claim_ids=['rate'],observed_takeaway='3 passes per recorder',
+                             evidence='Printed label says “per recorder”, not “per valid recorder-night”.',
+                             action='Correct the denominator and recheck the poster.')]
+        r=c.compare(old,new)
+        self.assertEqual(r['changes'],[])
+        self.assertEqual(r['representation_changes'],[])
+        self.assertEqual(r['status'],'review_required')
+        self.assertEqual([(i['field'],i['code']) for i in r['after']['issues']],[('reviews/D','open_review_issue')])
+        row=new['reviews'][0]
+        row.update(status='unverified', observed_takeaway='', evidence='', action='Check revised label.')
+        self.assertEqual([i['code'] for i in c.report(new)['issues']],['unverified_review'])
+        row.update(status='verified', evidence='Revised poster reads “per valid recorder-night”.')
+        self.assertEqual(c.report(new)['status'],'structurally_valid')
+        row.update(status='not_applicable',location='narration',evidence='No narration in printed poster.')
+        self.assertEqual(c.report(new)['status'],'structurally_valid')
+
     def test_cli_controls(self):
         with tempfile.TemporaryDirectory() as td:
             x=Path(td)/'a.json';y=Path(td)/'b.json';x.write_text(json.dumps(make()));y.write_text(json.dumps(make()))

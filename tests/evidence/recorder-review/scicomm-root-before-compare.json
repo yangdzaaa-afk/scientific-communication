@@ -1,0 +1,16 @@
+{
+  "before": {
+    "status": "structurally_valid",
+    "issues": [],
+    "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+  },
+  "after": {
+    "status": "structurally_valid",
+    "issues": [],
+    "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+  },
+  "changes": [],
+  "scope": "Exact explicit saved claim IDs/fields only; a change may be valid with source and authorization, and absence of changes does not establish semantic equivalence of prose/artifacts.",
+  "representation_changes": [],
+  "status": "no_protected_differences"
+}

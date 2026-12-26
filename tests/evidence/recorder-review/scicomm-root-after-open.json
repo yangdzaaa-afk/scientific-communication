@@ -1,0 +1,12 @@
+{
+  "status": "review_required",
+  "issues": [
+    {
+      "severity": "warning",
+      "code": "open_review_issue",
+      "field": "reviews/D",
+      "detail": "Review at poster, result line records an unresolved mismatch; consult its evidence and action."
+    }
+  ],
+  "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+}

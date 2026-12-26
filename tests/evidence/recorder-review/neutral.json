@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "mode": "review",
+  "reader_question": "What was bat activity per unit of valid recording effort?",
+  "audience": "field ecology poster readers",
+  "constraints": [
+    "Do not reinterpret detections as individual animals."
+  ],
+  "sources": [
+    {
+      "id": "S",
+      "location": "effort.csv, marsh row",
+      "status": "verified"
+    }
+  ],
+  "claims": [
+    {
+      "id": "rate",
+      "subject": "marsh",
+      "metric": "detected bat pass rate",
+      "value": 3,
+      "unit": "passes per valid recorder-night",
+      "conditions": "12 valid recorder-nights from 4 deployed recorders",
+      "strength": "derived",
+      "evidence_ids": [
+        "S"
+      ],
+      "scope": "observed effort at this site only"
+    }
+  ],
+  "representations": [
+    {
+      "id": "P",
+      "medium": "poster",
+      "claim_ids": [
+        "rate"
+      ],
+      "purpose": "show activity normalized for sampling effort",
+      "priority": "primary",
+      "evidence_location": "poster, result line",
+      "editability": "text"
+    }
+  ]
+}

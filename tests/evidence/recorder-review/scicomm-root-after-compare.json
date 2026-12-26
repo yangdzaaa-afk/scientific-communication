@@ -1,0 +1,23 @@
+{
+  "before": {
+    "status": "structurally_valid",
+    "issues": [],
+    "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+  },
+  "after": {
+    "status": "review_required",
+    "issues": [
+      {
+        "severity": "warning",
+        "code": "open_review_issue",
+        "field": "reviews/D",
+        "detail": "Review at poster, result line records an unresolved mismatch; consult its evidence and action."
+      }
+    ],
+    "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+  },
+  "changes": [],
+  "scope": "Exact explicit saved claim IDs/fields only; a change may be valid with source and authorization, and absence of changes does not establish semantic equivalence of prose/artifacts.",
+  "representation_changes": [],
+  "status": "review_required"
+}
