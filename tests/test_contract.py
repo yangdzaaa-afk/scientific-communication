@@ -126,6 +126,49 @@ class ContractTest(unittest.TestCase):
         row.update(status='not_applicable',location='narration',evidence='No narration in printed poster.')
         self.assertEqual(c.report(new)['status'],'structurally_valid')
 
+    def test_verified_receipt_cannot_follow_an_unexamined_target_silently(self):
+        old = make()
+        old["reviews"] = [dict(id="R", status="verified", location="paper figure 4a",
+                               intended_claim_ids=["g"], evidence="word proof, page 2, caption 4a")]
+        for changes in (dict(location="slide 1, panel b"), dict(intended_claim_ids=["f"]),
+                        dict(id="new-ID", location="slide 1, panel b")):
+            new = copy.deepcopy(old)
+            new["reviews"][0].update(changes)
+            r = c.compare(old, new)
+            self.assertEqual(r["status"], "review_required")
+            self.assertEqual((r["changes"], r["representation_changes"]), ([], []))
+            self.assertEqual([x.get("recheck") for x in r["review_changes"] if "recheck" in x],
+                             ["same_evidence_new_target"])
+        new["reviews"][0]["evidence"] = "slide proof export: panel b verified"
+        self.assertEqual(c.compare(old, new)["status"], "no_protected_differences")
+
+    def test_review_provenance_is_not_a_mandatory_history_of_notes(self):
+        old = make()
+        old["reviews"] = [
+            dict(id="R1", status="verified", location="slide 1", intended_claim_ids=["g"],
+                 evidence="panel readback", action="unchanged"),
+            dict(id="R2", status="verified", location="slide 1", intended_claim_ids=["f"],
+                 evidence="panel readback"),
+            dict(id="N", status="not_applicable", location="narration", action="unused")]
+        new = copy.deepcopy(old)
+        new["reviews"][0]["action"] = "keep the author's styling"
+        del new["reviews"][2]
+        new["reviews"].reverse()
+        self.assertEqual(c.compare(old,new)["review_changes"], [])
+        # Same evidence already covered both claims at this location, albeit in two rows.
+        new["reviews"] = [dict(old["reviews"][0], intended_claim_ids=["f","g"])]
+        r = c.compare(old, new)
+        self.assertEqual((r["changes"],r["status"]), ([], "no_protected_differences"))
+        self.assertEqual([x["kind"] for x in r["review_changes"]],
+                         ["verification_changed","verification_withdrawn"])
+        self.assertFalse(any("recheck" in x for x in r["review_changes"]))
+        new["reviews"][0]["intended_claim_ids"].reverse()
+        self.assertEqual(r["review_changes"], c.compare(old,new)["review_changes"])
+        # A proved receipt can be withdrawn without asserting a scientific change.
+        new.pop("reviews")
+        r = c.compare(old,new)
+        self.assertEqual((r["status"],len(r["review_changes"])), ("no_protected_differences",2))
+
     def test_unicode_minus_and_exponent_are_numeric_not_free_text(self):
         d = make()
         row = d["claims"][0]

@@ -177,6 +177,33 @@ def report(doc: Any) -> dict[str, Any]:
     return {"status": "invalid_record" if any(i["severity"] == "error" for i in issues) else "review_required" if issues else "structurally_valid", "issues": issues, "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."}
 
 
+def _verified_review_changes(before: dict, after: dict) -> list[dict]:
+    """Compare declared verification receipts, not editorial notes or the artifacts themselves."""
+    def receipts(doc):
+        return {r["id"]: {"location": r["location"], "intended_claim_ids": sorted(r.get("intended_claim_ids", [])),
+                          "evidence": r["evidence"]} for r in doc.get("reviews", []) if r["status"] == "verified"}
+    b, a = receipts(before), receipts(after)
+    prior = {}
+    for receipt in b.values():
+        by_location = prior.setdefault(receipt["evidence"].strip(), {})
+        by_location.setdefault(receipt["location"].strip(), set()).update(receipt["intended_claim_ids"])
+    changes = []
+    for ident in sorted(b.keys() | a.keys()):
+        old, new = b.get(ident), a.get(ident)
+        if old == new:
+            continue
+        item = {"review_id": ident, "kind": "verification_added" if old is None else
+                "verification_withdrawn" if new is None else "verification_changed", "before": old, "after": new}
+        # A shared report may already cover this location and all the requested claims.
+        # A fresh, distinct evidence entry is not automatically accepted as scientifically true.
+        if new and (known := prior.get(new["evidence"].strip())):
+            loc = new["location"].strip()
+            if loc not in known or not set(new["intended_claim_ids"]) <= known[loc]:
+                item["recheck"] = "same_evidence_new_target"
+        changes.append(item)
+    return changes
+
+
 def compare(before: Any, after: Any) -> dict[str, Any]:
     rb, ra = report(before), report(after)
     out: dict[str, Any] = {"before": rb, "after": ra, "changes": [], "scope": "Exact explicit saved claim IDs/fields only; a change may be valid with source and authorization, and absence of changes does not establish semantic equivalence of prose/artifacts."}
@@ -217,7 +244,10 @@ def compare(before: Any, after: Any) -> dict[str, Any]:
     if (old_intent is None) != (new_intent is None) or (old_intent is not None and new_intent is not None and set(old_intent) != set(new_intent)):
         pres.append({"kind": "author_stated_emphasis_changed", "before": old_intent, "after": new_intent})
     out["representation_changes"] = pres
-    out["status"] = "review_required" if out["changes"] or pres or rb["status"] == "review_required" or ra["status"] == "review_required" else "no_protected_differences"
+    rev = _verified_review_changes(before, after)
+    out["review_changes"] = rev
+    out["status"] = "review_required" if (out["changes"] or pres or any("recheck" in r for r in rev)
+                                          or rb["status"] == "review_required" or ra["status"] == "review_required") else "no_protected_differences"
     return out
 
 
