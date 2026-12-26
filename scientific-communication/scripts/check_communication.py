@@ -283,7 +283,9 @@ def main() -> int:
         result = report(load(args.record)) if args.operation == "validate" else compare(load(args.before), load(args.after))
     except (OSError, ValueError, TypeError) as exc:
         result = {"status": "invalid_record", "detail": str(exc)}
-    print(json.dumps(result, ensure_ascii=False, indent=2, default=_json_decimal, allow_nan=False))
+    # ASCII JSON escapes preserve scientific/Chinese text when stdout uses a legacy code page.
+    utf8 = (sys.stdout.encoding or "").lower().replace("_", "-") in {"utf-8", "utf8", "utf-8-sig", "cp65001"}
+    print(json.dumps(result, ensure_ascii=not utf8, indent=2, default=_json_decimal, allow_nan=False))
     return 2 if result["status"] in {"invalid_record", "review_required"} else 0
 
 

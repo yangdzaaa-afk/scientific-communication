@@ -1,0 +1,7 @@
+# Release smoke: Unicode reports from a separately installed checker
+
+A full copy of the eight-file skill was placed in an isolated custom folder with a space and Chinese characters; the manuscript and two UTF-8 comparison records were elsewhere. From the manuscript directory, the previous entrypoint’s relative script command failed. Even with the right script path, the baseline checker lost the entire report when a protected Chinese condition containing A g⁻¹ was emitted to simulated GBK or CP1252 stdout. The scoped repairs use an explicit installed script path and preserve exact JSON strings using ASCII escapes on legacy streams; UTF-8 output remains human-readable.
+
+The corrected public validate/compare commands ran using no third-party Python packages. Changed, unchanged and invalid cases produced their intended JSON and exit codes; both source and install hashes stayed unchanged. Twenty contract tests passed. All local Markdown paths resolved; 24/24 cited GitHub source blobs were independently matched. Other public reference identities and limits of direct/full-text access are documented in the archive. This is not a Windows desktop or real Codex discovery test. The skill remains independent of any plotting/editor package.
+
+[Point-in-time readiness report and offline reproduction](reproducible-trial.zip), 25,094 bytes; SHA-256 `5cfc1f80a4d497b8854495122175821ff708679e40fb94c13292e85480a4d77d`. Baseline `e1300aab498eca44025141d53af6811dd9cb4695`; candidate patch and 19-file manifest were replayed from a fresh extraction.

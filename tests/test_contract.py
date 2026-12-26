@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,31 @@ def make():
                 representations=[dict(id='p',medium='figure',claim_ids=['g','f'],purpose='distinct comparison',priority='primary',evidence_location='panel A',editability='native marks requested')])
 
 class ContractTest(unittest.TestCase):
+    def test_cli_unicode_report_with_legacy_stdout(self):
+        before = make()
+        changed = copy.deepcopy(before)
+        changed["claims"][0]["conditions"] = {"电流": "0.2 A g⁻¹", "备注": "复测"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for filename, record in (("before.json", before), ("after.json", changed)):
+                (root / filename).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            for encoding in ("utf-8", "gbk", "cp1252"):
+                with self.subTest(encoding=encoding):
+                    proc = subprocess.run(
+                        [sys.executable, str(SCRIPT), "compare", "before.json", "after.json"],
+                        cwd=root, capture_output=True,
+                        env={**os.environ, "PYTHONIOENCODING": encoding},
+                    )
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertFalse(proc.stderr)
+                    report = json.loads(proc.stdout.decode("utf-8"))
+                    self.assertEqual(report["status"], "review_required")
+                    self.assertEqual(report["changes"][0]["after"], changed["claims"][0]["conditions"])
+                    if encoding == "utf-8":
+                        self.assertIn("复测".encode("utf-8"), proc.stdout)
+                    else:
+                        self.assertTrue(proc.stdout.isascii())
+
     def test_identity_not_list_order(self):
         old=make(); new=copy.deepcopy(old);new['claims'].reverse()
         new['claims'][0]['value']=46
