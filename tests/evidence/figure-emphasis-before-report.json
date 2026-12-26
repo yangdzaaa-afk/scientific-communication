@@ -1,0 +1,42 @@
+{
+  "status": "review_required",
+  "issues": [
+    {
+      "severity": "warning",
+      "code": "source_not_independently_verified",
+      "field": "claims/capacity",
+      "detail": "A provided source is not an independent verification."
+    },
+    {
+      "severity": "warning",
+      "code": "source_not_independently_verified",
+      "field": "claims/efficiency",
+      "detail": "A provided source is not an independent verification."
+    },
+    {
+      "severity": "warning",
+      "code": "unmapped_claim",
+      "field": "claims/ranking",
+      "detail": "No stated representation; verify whether this is intended."
+    },
+    {
+      "severity": "warning",
+      "code": "intended_primary_not_emphasized",
+      "field": "claims/ranking",
+      "detail": "Author-stated primary claim lacks a primary representation; review the chosen emphasis."
+    },
+    {
+      "severity": "warning",
+      "code": "unintended_primary_emphasis",
+      "field": "claims/capacity",
+      "detail": "A primary representation emphasizes a claim not designated primary by the author; verify this choice."
+    },
+    {
+      "severity": "warning",
+      "code": "unintended_primary_emphasis",
+      "field": "claims/efficiency",
+      "detail": "A primary representation emphasizes a claim not designated primary by the author; verify this choice."
+    }
+  ],
+  "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+}

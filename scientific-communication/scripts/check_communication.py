@@ -129,6 +129,14 @@ def issues_for(doc: Any) -> list[dict[str, str]]:
             add("unmapped_claim", f"claims/{name}", "No stated representation; verify whether this is intended.", "warning")
     if reps and not primary:
         add("no_primary_mapping", "representations", "No primary claim mapping was stated.", "warning")
+    # An explicit author's intended emphasis is distinct from which representation is given priority.
+    # Never infer emphasis from color/area or from a free-form reader question.
+    if "primary_claim_ids" in doc:
+        intended = set(links("primary_claim_ids", doc["primary_claim_ids"], claims, empty_ok=doc.get("mode") == "replicate"))
+        for ident in sorted(intended - primary):
+            add("intended_primary_not_emphasized", f"claims/{ident}", "Author-stated primary claim lacks a primary representation; review the chosen emphasis.", "warning")
+        for ident in sorted(primary - intended):
+            add("unintended_primary_emphasis", f"claims/{ident}", "A primary representation emphasizes a claim not designated primary by the author; verify this choice.", "warning")
     for name, val in reviews.items():
         pos = f"reviews/{name}"
         if val.get("status") not in REVIEW or not nonblank(val.get("location")):
@@ -168,7 +176,23 @@ def compare(before: Any, after: Any) -> dict[str, Any]:
             out["changes"].append({"source_id": ident, "kind": "source_record_changed", "before": sb.get(ident), "after": sa.get(ident)})
     if before.get("constraints") != after.get("constraints"):
         out["changes"].append({"kind": "constraints_changed", "before": before.get("constraints"), "after": after.get("constraints")})
-    out["status"] = "review_required" if out["changes"] or rb["status"] == "review_required" or ra["status"] == "review_required" else "no_protected_differences"
+    # Presentation decisions can legitimately change without changing the facts; report separately.
+    ra_rep, rb_rep = ({x["id"]: x for x in d["representations"]} for d in (after, before))
+    pres = []
+    for ident in sorted(ra_rep.keys() | rb_rep.keys()):
+        old, new = rb_rep.get(ident), ra_rep.get(ident)
+        if old is None or new is None:
+            pres.append({"representation_id": ident, "kind": "representation_added" if old is None else "representation_removed", "before": old, "after": new})
+            continue
+        for key in ("claim_ids", "priority", "medium", "purpose", "evidence_location", "editability"):
+            x, y = old.get(key), new.get(key)
+            if (set(x) != set(y) if key == "claim_ids" else x != y):
+                pres.append({"representation_id": ident, "kind": "representation_changed", "field": key, "before": x, "after": y})
+    old_intent, new_intent = before.get("primary_claim_ids"), after.get("primary_claim_ids")
+    if (old_intent is None) != (new_intent is None) or (old_intent is not None and new_intent is not None and set(old_intent) != set(new_intent)):
+        pres.append({"kind": "author_stated_emphasis_changed", "before": old_intent, "after": new_intent})
+    out["representation_changes"] = pres
+    out["status"] = "review_required" if out["changes"] or pres or rb["status"] == "review_required" or ra["status"] == "review_required" else "no_protected_differences"
     return out
 
 

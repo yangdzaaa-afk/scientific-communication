@@ -1,0 +1,97 @@
+{
+  "before": {
+    "status": "review_required",
+    "issues": [
+      {
+        "severity": "warning",
+        "code": "source_not_independently_verified",
+        "field": "claims/capacity",
+        "detail": "A provided source is not an independent verification."
+      },
+      {
+        "severity": "warning",
+        "code": "source_not_independently_verified",
+        "field": "claims/efficiency",
+        "detail": "A provided source is not an independent verification."
+      },
+      {
+        "severity": "warning",
+        "code": "unmapped_claim",
+        "field": "claims/ranking",
+        "detail": "No stated representation; verify whether this is intended."
+      },
+      {
+        "severity": "warning",
+        "code": "intended_primary_not_emphasized",
+        "field": "claims/ranking",
+        "detail": "Author-stated primary claim lacks a primary representation; review the chosen emphasis."
+      },
+      {
+        "severity": "warning",
+        "code": "unintended_primary_emphasis",
+        "field": "claims/capacity",
+        "detail": "A primary representation emphasizes a claim not designated primary by the author; verify this choice."
+      },
+      {
+        "severity": "warning",
+        "code": "unintended_primary_emphasis",
+        "field": "claims/efficiency",
+        "detail": "A primary representation emphasizes a claim not designated primary by the author; verify this choice."
+      }
+    ],
+    "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+  },
+  "after": {
+    "status": "review_required",
+    "issues": [
+      {
+        "severity": "warning",
+        "code": "source_not_independently_verified",
+        "field": "claims/capacity",
+        "detail": "A provided source is not an independent verification."
+      },
+      {
+        "severity": "warning",
+        "code": "source_not_independently_verified",
+        "field": "claims/efficiency",
+        "detail": "A provided source is not an independent verification."
+      }
+    ],
+    "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."
+  },
+  "changes": [],
+  "scope": "Exact explicit saved claim IDs/fields only; a change may be valid with source and authorization, and absence of changes does not establish semantic equivalence of prose/artifacts.",
+  "representation_changes": [
+    {
+      "representation_id": "bars",
+      "kind": "representation_changed",
+      "field": "priority",
+      "before": "primary",
+      "after": "supporting"
+    },
+    {
+      "representation_id": "bars",
+      "kind": "representation_changed",
+      "field": "evidence_location",
+      "before": "Figure 2",
+      "after": "proposed separately labeled panel or separate figure"
+    },
+    {
+      "representation_id": "conductivity",
+      "kind": "representation_added",
+      "before": null,
+      "after": {
+        "id": "conductivity",
+        "medium": "figure",
+        "claim_ids": [
+          "ranking"
+        ],
+        "purpose": "show film conductivities at each humidity and label the tie at 75%",
+        "priority": "primary",
+        "evidence_location": "proposed panel A",
+        "editability": "editable data marks requested, not rendered"
+      }
+    }
+  ],
+  "status": "review_required"
+}

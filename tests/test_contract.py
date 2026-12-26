@@ -64,6 +64,22 @@ class ContractTest(unittest.TestCase):
         d=make();d['claims'].append(copy.deepcopy(d['claims'][0]));d['representations'][0]['claim_ids']=['missing']
         self.assertTrue({'duplicate_id','unknown_link'}<={x['code'] for x in c.report(d)['issues']})
 
+    def test_same_facts_wrong_emphasis(self):
+        old=make();old['primary_claim_ids']=['g'];old['representations'][0]['claim_ids']=['g'];old['representations'].append(dict(id='q',medium='caption',claim_ids=['f'],purpose='support',priority='supporting',evidence_location='caption',editability='text'))
+        new=copy.deepcopy(old);new['representations'][0]['claim_ids']=['f'];new['representations'][1]['claim_ids']=['g']
+        r=c.compare(old,new)
+        self.assertEqual(r['changes'],[])
+        self.assertEqual(r['status'],'review_required')
+        self.assertEqual({x['code'] for x in r['after']['issues']},{'intended_primary_not_emphasized','unintended_primary_emphasis'})
+        self.assertEqual(len(r['representation_changes']),2)
+
+    def test_cross_medium_is_not_scientific_data_mutation(self):
+        old=make();new=copy.deepcopy(old);new['representations'][0]['medium']='slide';new['representations'][0]['evidence_location']='slide 2'
+        r=c.compare(old,new)
+        self.assertEqual(r['changes'],[])
+        self.assertEqual({x['field'] for x in r['representation_changes']},{'medium','evidence_location'})
+        self.assertEqual(r['status'],'review_required')
+
     def test_cli_controls(self):
         with tempfile.TemporaryDirectory() as td:
             x=Path(td)/'a.json';y=Path(td)/'b.json';x.write_text(json.dumps(make()));y.write_text(json.dumps(make()))

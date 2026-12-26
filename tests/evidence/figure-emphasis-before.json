@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "mode": "review",
+  "reader_question": "How does film C rank in ionic conductivity across the four tested humidities?",
+  "audience": "electrochemistry peer",
+  "constraints": [
+    "85 mm final width",
+    "do not modify sources",
+    "do not invent errors or continuous fits"
+  ],
+  "sources": [
+    {
+      "id": "impedance",
+      "location": "synthetic eis_scope.csv, films A, B and C at 30, 45, 60 and 75% relative humidity",
+      "status": "verified"
+    },
+    {
+      "id": "cycling",
+      "location": "synthetic electrochem_request.md, separate cycling test",
+      "status": "provided"
+    }
+  ],
+  "claims": [
+    {
+      "id": "ranking",
+      "subject": "film C versus A and B",
+      "metric": "ionic conductivity rank",
+      "value": "first at 30, 45 and 60%; joint first with B at 75%",
+      "unit": "rank",
+      "conditions": {
+        "relative_humidity": "30, 45, 60, 75%",
+        "temperature": "25 °C"
+      },
+      "strength": "derived",
+      "scope": "sampled humidities only; ties retained; no causal inference",
+      "evidence_ids": [
+        "impedance"
+      ]
+    },
+    {
+      "id": "capacity",
+      "subject": "cell with film C",
+      "metric": "discharge capacity retained relative to cycle 1",
+      "value": "73.2",
+      "unit": "%",
+      "conditions": {
+        "cycle": "80"
+      },
+      "strength": "observed",
+      "scope": "separate cycling test",
+      "evidence_ids": [
+        "cycling"
+      ]
+    },
+    {
+      "id": "efficiency",
+      "subject": "cell with film C",
+      "metric": "round-trip energy efficiency",
+      "value": "51.6",
+      "unit": "%",
+      "conditions": {
+        "cycle": "80"
+      },
+      "strength": "observed",
+      "scope": "separate cycling test",
+      "evidence_ids": [
+        "cycling"
+      ]
+    }
+  ],
+  "primary_claim_ids": [
+    "ranking"
+  ],
+  "representations": [
+    {
+      "id": "bars",
+      "medium": "figure",
+      "claim_ids": [
+        "capacity",
+        "efficiency"
+      ],
+      "purpose": "show separate cycling metrics",
+      "priority": "primary",
+      "evidence_location": "Figure 2",
+      "editability": "unspecified, not tested"
+    }
+  ]
+}
