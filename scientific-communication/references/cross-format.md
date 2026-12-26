@@ -8,7 +8,7 @@ Use an overview then specific evidence, with common comparison axes and accessib
 
 ## Academic talk
 
-Choose one meaningful question or evidence cluster per slide when that clarifies the argument, but do not impose a layout with exactly one headline or rigid frame. Use consistent repeated diagrams and selective highlighting for a sequence of changes. A conclusion-style title is appropriate if supported by the evidence, not mandatory. Reserve enough context for comparison; keep a static final slide or other accessible record that preserves the important units, conditions and comparison. For an animation, inspect at least the steps the reader must understand, and ensure the static version or export is intelligible without the animation.
+Choose one meaningful question or evidence cluster per slide when that clarifies the argument, but do not impose a layout with exactly one headline or rigid frame. Use consistent repeated diagrams and selective highlighting for a sequence of changes. A conclusion-style title is appropriate if supported by the evidence, not mandatory. When speaking without the figure, attach the direction of a difference to the conditions it compares: name which was higher or lower than which, rather than relying on their earlier order or an unseen legend. Reserve enough context for comparison; keep a static final slide or other accessible record that preserves the important units, conditions and comparison. For an animation, inspect at least the steps the reader must understand, and ensure the static version or export is intelligible without the animation.
 
 ## Web or interactive exploration
 
