@@ -15,7 +15,15 @@ SOURCE = {"verified", "provided", "unknown"}
 REVIEW = {"verified", "needs_revision", "unverified", "not_applicable"}
 PROTECTED = ("subject", "metric", "value", "unit", "conditions", "strength", "scope", "evidence_ids")
 NUMERIC = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$")
-UNIT_ONLY = {"%", "‰", "v", "mv", "ev", "hz", "s", "ms", "a", "ma", "f", "µf", "ohm", "ω", "k", "°c", "pa", "mpa", "kg", "g", "mol", "m", "cm", "mm", "nm", "å"}
+# Exact conventional symbols, not a dimension/name inference engine. Case matters:
+# e.g. the source quantity G or S is not the unit g or s.
+_SIMPLE_UNITS = frozenset("V mV µV eV Hz s ms µs A mA µA nA F µF ohm Ω K °C Pa MPa kg g mg µg mol mmol µmol nmol m cm mm µm nm Å mL µL kJ".split())
+UNIT_ONLY = _SIMPLE_UNITS | {u.lower() for u in _SIMPLE_UNITS}
+_UNIT_ATOMS = _SIMPLE_UNITS | {"h", "min", "L", "W", "J"}
+_ATOM = "|".join(map(re.escape, sorted(_UNIT_ATOMS, key=len, reverse=True)))
+_POWER = r"(?:\^[+−-]?[0-9]+|[−-][0-9]+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)"
+_UNIT_FACTOR = re.compile(rf"(?:{_ATOM})(?P<power>{_POWER})?")
+_REFERENCE_UNIT = re.compile(r"(?:mV|V)\s+(?:vs\.?|versus)\s+(?:RHE|SHE|Ag/AgCl)")
 
 
 def nonblank(x: Any) -> bool:
@@ -25,8 +33,16 @@ def nonblank(x: Any) -> bool:
 def named_metric(x: Any) -> bool:
     if not nonblank(x):
         return False
-    s = x.strip().casefold().replace("μ", "µ")
-    return any(c.isalpha() for c in s) and s not in UNIT_ONLY
+    s = " ".join(x.split()).replace("μ", "µ")
+    if not any(c.isalpha() for c in s) or s in UNIT_ONLY or _REFERENCE_UNIT.fullmatch(s):
+        return False
+    # A short ratio of uppercase variables can be a named observable (e.g. A/A).
+    # Do not infer its meaning from symbols alone.
+    if re.fullmatch(r"[A-Z]\s*/\s*[A-Z]", s):
+        return True
+    pieces = re.split(r"\s*[/·⋅*]\s*|\s+", s)
+    factors = [_UNIT_FACTOR.fullmatch(p) for p in pieces]
+    return not (all(factors) and (len(factors) > 1 or factors[0]["power"]))
 
 
 def number_token(x: Any) -> str | None:

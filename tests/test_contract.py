@@ -60,6 +60,27 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(c.report(d)['status'],'invalid_record')
         self.assertTrue({'unidentified_claim','missing_conditions'}<={x['code'] for x in c.report(d)['issues']})
 
+    def test_metric_is_not_a_compound_unit_or_reference_scale(self):
+        d=make(); row=d["claims"][0]
+        for metric in ("mA cm⁻²", "mA/cm²", "µmol h⁻¹", "μmol·h^−1", "mmol g−1 h−1",
+                       "V vs RHE", "mV vs. Ag/AgCl", "cm⁻¹", "µmol", "mV", "mv"):
+            with self.subTest(metric=metric):
+                row.update(metric=metric, unit=metric)
+                self.assertIn("unidentified_claim", {i["code"] for i in c.report(d)["issues"]})
+
+    def test_named_quantity_is_not_rewritten_or_rejected_as_unit(self):
+        d=make(); row=d["claims"][0]
+        for metric, unit in (("current density (mA cm⁻²)", "mA cm⁻²"),
+                             ("NH₃ formation rate", "µmol h⁻¹"), ("电极电位（V vs RHE）", "V"),
+                             ("Raman G band", "cm⁻¹"), ("I_D/I_G", "dimensionless"),
+                             ("A/A", "dimensionless"), ("S", "dimensionless"), ("G", "GPa"),
+                             ("MS", "counts"), ("surface texture", "dimensionless")):
+            with self.subTest(metric=metric):
+                row.update(metric=metric, unit=unit)
+                self.assertEqual(c.report(d)["status"],"structurally_valid")
+                self.assertEqual(c.compare(d,copy.deepcopy(d))["changes"],[])
+                self.assertEqual(row["metric"], metric)
+
     def test_unknown_and_duplicate_ids(self):
         d=make();d['claims'].append(copy.deepcopy(d['claims'][0]));d['representations'][0]['claim_ids']=['missing']
         self.assertTrue({'duplicate_id','unknown_link'}<={x['code'] for x in c.report(d)['issues']})
