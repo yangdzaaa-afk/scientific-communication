@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Validate explicit communication records; never infer or certify scientific facts."""
+from __future__ import annotations
+import argparse
+import json
+import re
+import sys
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+MODES = {"replicate", "design", "review", "multi_format"}
+STRENGTH = {"observed", "derived", "inferred", "hypothesis", "unknown"}
+SOURCE = {"verified", "provided", "unknown"}
+REVIEW = {"verified", "needs_revision", "unverified", "not_applicable"}
+PROTECTED = ("subject", "metric", "value", "unit", "conditions", "strength", "scope", "evidence_ids")
+NUMERIC = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$")
+UNIT_ONLY = {"%", "‰", "v", "mv", "ev", "hz", "s", "ms", "a", "ma", "f", "µf", "ohm", "ω", "k", "°c", "pa", "mpa", "kg", "g", "mol", "m", "cm", "mm", "nm", "å"}
+
+
+def nonblank(x: Any) -> bool:
+    return isinstance(x, str) and bool(x.strip())
+
+
+def named_metric(x: Any) -> bool:
+    if not nonblank(x):
+        return False
+    s = x.strip().casefold().replace("μ", "µ")
+    return any(c.isalpha() for c in s) and s not in UNIT_ONLY
+
+
+def is_number(x: Any) -> bool:
+    return isinstance(x, (str, int, float, Decimal)) and not isinstance(x, bool) and bool(NUMERIC.fullmatch(str(x).strip()))
+
+
+def equal_value(a: Any, b: Any) -> bool:
+    if is_number(a) and is_number(b):
+        try:
+            return Decimal(str(a).strip()) == Decimal(str(b).strip())
+        except InvalidOperation:
+            return False
+    return type(a) is type(b) and a == b
+
+
+def issues_for(doc: Any) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    def add(code: str, field: str, detail: str, severity: str = "error") -> None:
+        issues.append(dict(severity=severity, code=code, field=field, detail=detail))
+    if not isinstance(doc, dict):
+        add("bad_record", "$", "Expected a JSON object.")
+        return issues
+    if type(doc.get("schema_version")) is not int or doc.get("schema_version") != 1:
+        add("schema_version", "schema_version", "Expected integer 1.")
+    if doc.get("mode") not in MODES:
+        add("bad_mode", "mode", "Choose one supported work mode.")
+    for key in ("reader_question", "audience"):
+        if not nonblank(doc.get(key)):
+            add("missing_context", key, "Explicit reader context required for this structured record.")
+    constraints = doc.get("constraints")
+    if not isinstance(constraints, list) or any(not nonblank(x) for x in constraints):
+        add("bad_constraints", "constraints", "List concrete constraints (or an empty list).")
+    groups: dict[str, dict[str, dict[str, Any]]] = {}
+    for key in ("sources", "claims", "representations", "reviews"):
+        arr = doc.get(key, [] if key == "reviews" else None)
+        mapped: dict[str, dict[str, Any]] = {}
+        if not isinstance(arr, list):
+            add("bad_list", key, "Expected an array of objects.")
+            arr = []
+        for i, val in enumerate(arr):
+            pos = f"{key}[{i}]"
+            if not isinstance(val, dict) or not nonblank(val.get("id")):
+                add("missing_id", pos, "Require an explicit stable ID.")
+                continue
+            ident = val["id"]
+            if ident in mapped:
+                add("duplicate_id", pos, f"Duplicate ID {ident!r}; identity is ambiguous.")
+                continue
+            mapped[ident] = val
+        groups[key] = mapped
+    src, claims, reps, reviews = (groups[k] for k in ("sources", "claims", "representations", "reviews"))
+    for name, val in src.items():
+        if not nonblank(val.get("location")) or val.get("status") not in SOURCE:
+            add("invalid_source", f"sources/{name}", "Require actual source location and explicit source status.")
+    def links(key: str, val: Any, target: dict, *, empty_ok: bool = False) -> list[str]:
+        if not isinstance(val, list) or any(not nonblank(x) for x in val):
+            add("invalid_links", key, "Require an array of explicit stable IDs.")
+            return []
+        if len(set(val)) != len(val):
+            add("duplicate_links", key, "Link IDs should be unique.")
+        if not val and not empty_ok:
+            add("missing_links", key, "No evidence/claim mapping; leave the claim or result unverified.", "warning")
+        for item in val:
+            if item not in target:
+                add("unknown_link", key, f"Unresolved identifier {item!r}.")
+        return val
+    for name, val in claims.items():
+        pos = f"claims/{name}"
+        if not nonblank(val.get("subject")) or not named_metric(val.get("metric")):
+            add("unidentified_claim", pos, "Require a named subject and metric; a unit alone is not a metric.")
+        if val.get("strength") not in STRENGTH:
+            add("bad_strength", pos, "State the observation/inference category explicitly.")
+        if not nonblank(val.get("scope")):
+            add("missing_scope", pos, "Record a scope/qualification instead of generalizing.")
+        cond = val.get("conditions")
+        if not nonblank(cond) and not (isinstance(cond, dict) and bool(cond) and all(nonblank(k) and v is not None for k, v in cond.items())):
+            add("missing_conditions", pos, "State conditions or explicitly say they are not supplied.")
+        if is_number(val.get("value")) and not nonblank(val.get("unit")):
+            add("missing_unit", pos, "A numeric value requires a unit or explicit dimensionless label.")
+        ev = links(f"{pos}/evidence_ids", val.get("evidence_ids"), src, empty_ok=val.get("strength") == "unknown")
+        if val.get("strength") in ("observed", "derived", "inferred") and not any(src.get(x, {}).get("status") in {"verified", "provided"} for x in ev):
+            add("unsupported_evidence", pos, "No supplied or verified source for this stated claim; do not treat as established.", "warning")
+        if any(src.get(x, {}).get("status") == "provided" for x in ev):
+            add("source_not_independently_verified", pos, "A provided source is not an independent verification.", "warning")
+    primary = set()
+    represented = set()
+    for name, val in reps.items():
+        pos = f"representations/{name}"
+        for k in ("medium", "purpose", "evidence_location", "editability"):
+            if not nonblank(val.get(k)):
+                add("incomplete_representation", f"{pos}/{k}", "State the intended representation requirement or known limitation.")
+        if val.get("priority") not in {"primary", "supporting"}:
+            add("bad_priority", pos, "State primary or supporting purpose.")
+        ids = links(f"{pos}/claim_ids", val.get("claim_ids"), claims)
+        represented.update(ids)
+        if val.get("priority") == "primary":
+            primary.update(ids)
+    for name in claims:
+        if name not in represented:
+            add("unmapped_claim", f"claims/{name}", "No stated representation; verify whether this is intended.", "warning")
+    if reps and not primary:
+        add("no_primary_mapping", "representations", "No primary claim mapping was stated.", "warning")
+    for name, val in reviews.items():
+        pos = f"reviews/{name}"
+        if val.get("status") not in REVIEW or not nonblank(val.get("location")):
+            add("invalid_review", pos, "Require issue status and location.")
+        links(f"{pos}/intended_claim_ids", val.get("intended_claim_ids", []), claims, empty_ok=True)
+        if val.get("status") == "verified" and not nonblank(val.get("evidence")):
+            add("unproved_review", pos, "The record must identify actual evidence for a verified status.")
+    return issues
+
+
+def report(doc: Any) -> dict[str, Any]:
+    issues = issues_for(doc)
+    return {"status": "invalid_record" if any(i["severity"] == "error" for i in issues) else "review_required" if issues else "structurally_valid", "issues": issues, "scope": "Explicit record structure only; no claim, artifact, source truth, author identity or human comprehension is independently certified."}
+
+
+def compare(before: Any, after: Any) -> dict[str, Any]:
+    rb, ra = report(before), report(after)
+    out: dict[str, Any] = {"before": rb, "after": ra, "changes": [], "scope": "Exact explicit saved claim IDs/fields only; a change may be valid with source and authorization, and absence of changes does not establish semantic equivalence of prose/artifacts."}
+    if "invalid_record" in (rb["status"], ra["status"]):
+        out["status"] = "invalid_record"
+        return out
+    b = {x["id"]: x for x in before["claims"]}
+    a = {x["id"]: x for x in after["claims"]}
+    for ident in sorted(b.keys() | a.keys()):
+        if ident not in b or ident not in a:
+            out["changes"].append({"claim_id": ident, "kind": "added" if ident in a else "removed", "before": b.get(ident), "after": a.get(ident)})
+            continue
+        for key in PROTECTED:
+            old, new = b[ident].get(key), a[ident].get(key)
+            same = equal_value(old, new) if key == "value" else set(old) == set(new) if key == "evidence_ids" else old == new
+            if not same:
+                out["changes"].append({"claim_id": ident, "kind": "changed_field", "field": key, "before": old, "after": new})
+    # A source with the same ID can have changed location/verification. Do not mask it.
+    sb, sa = ({x["id"]: x for x in d["sources"]} for d in (before, after))
+    for ident in sorted(sb.keys() | sa.keys()):
+        if sb.get(ident) != sa.get(ident):
+            out["changes"].append({"source_id": ident, "kind": "source_record_changed", "before": sb.get(ident), "after": sa.get(ident)})
+    if before.get("constraints") != after.get("constraints"):
+        out["changes"].append({"kind": "constraints_changed", "before": before.get("constraints"), "after": after.get("constraints")})
+    out["status"] = "review_required" if out["changes"] or rb["status"] == "review_required" or ra["status"] == "review_required" else "no_protected_differences"
+    return out
+
+
+def load(path: Path) -> Any:
+    def unique(rows: list[tuple[str, Any]]) -> dict[str, Any]:
+        out = {}
+        for k,v in rows:
+            if k in out:
+                raise ValueError(f"duplicate JSON key: {k}")
+            out[k] = v
+        return out
+    def reject_constant(v: str) -> Any:
+        raise ValueError(f"non-finite JSON constant: {v}")
+    return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique, parse_constant=reject_constant)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="operation", required=True)
+    v = sub.add_parser("validate"); v.add_argument("record", type=Path)
+    c = sub.add_parser("compare"); c.add_argument("before", type=Path); c.add_argument("after", type=Path)
+    args = ap.parse_args()
+    try:
+        result = report(load(args.record)) if args.operation == "validate" else compare(load(args.before), load(args.after))
+    except (OSError, ValueError, TypeError) as exc:
+        result = {"status": "invalid_record", "detail": str(exc)}
+    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    return 2 if result["status"] in {"invalid_record", "review_required"} else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

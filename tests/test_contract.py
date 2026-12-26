@@ -1,0 +1,80 @@
+import copy
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scientific-communication' / 'scripts' / 'check_communication.py'
+spec = importlib.util.spec_from_file_location('checker', SCRIPT)
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+
+
+def make():
+    return dict(schema_version=1, mode='design', reader_question='Which two quantities were measured?', audience='researcher',
+                constraints=['preserve source appearance'], sources=[dict(id='S1',location='synthetic confirmed table row A',status='verified')],
+                claims=[dict(id='g',subject='A',metric='yield',value='82.0',unit='%',conditions={'potential':'−0.60 V vs RHE'},strength='observed',evidence_ids=['S1'],scope='sampled condition'),
+                        dict(id='f',subject='A',metric='FE',value='46.00',unit='%',conditions={'potential':'−0.60 V vs RHE'},strength='observed',evidence_ids=['S1'],scope='sampled condition')],
+                representations=[dict(id='p',medium='figure',claim_ids=['g','f'],purpose='distinct comparison',priority='primary',evidence_location='panel A',editability='native marks requested')])
+
+class ContractTest(unittest.TestCase):
+    def test_identity_not_list_order(self):
+        old=make(); new=copy.deepcopy(old);new['claims'].reverse()
+        new['claims'][0]['value']=46
+        self.assertEqual(c.compare(old,new)['status'],'no_protected_differences')
+
+    def test_identical_value_set_swapped_association(self):
+        old=make();new=copy.deepcopy(old)
+        new['claims'][0]['value'],new['claims'][1]['value']=new['claims'][1]['value'],new['claims'][0]['value']
+        result=c.compare(old,new)
+        self.assertEqual(result['status'],'review_required')
+        self.assertEqual({x['claim_id'] for x in result['changes'] if x['field']=='value'},{'g','f'})
+
+    def test_scope_and_strength_upgrade(self):
+        old=make();new=copy.deepcopy(old)
+        new['claims'][0].update(scope='all catalysts', strength='inferred',metric='intrinsic reaction efficiency')
+        self.assertEqual({x['field'] for x in c.compare(old,new)['changes']}, {'scope','strength','metric'})
+
+    def test_source_identity_changed(self):
+        old=make();new=copy.deepcopy(old);new['sources'][0]['location']='other experiment';new['sources'][0]['status']='provided'
+        self.assertEqual(c.compare(old,new)['changes'][0]['kind'],'source_record_changed')
+        self.assertEqual(c.report(new)['status'],'review_required')
+
+    def test_plain_style_not_rewritten(self):
+        d=make();d['mode']='replicate';d['constraints']=['flat source, no gloss','local label only']
+        self.assertEqual(c.report(d)['status'],'structurally_valid')
+        new=copy.deepcopy(d);new['constraints']=['polished 3D']
+        self.assertEqual(c.compare(d,new)['changes'][0]['kind'],'constraints_changed')
+
+    def test_no_evidence_not_scientific_pass(self):
+        d=make();d['sources'][0]['status']='unknown'
+        self.assertIn('unsupported_evidence',{x['code'] for x in c.report(d)['issues']})
+        self.assertEqual(c.report(d)['status'],'review_required')
+
+    def test_unit_alone_and_missing_condition(self):
+        d=make();d['claims'][0].update(metric='%',conditions={})
+        self.assertEqual(c.report(d)['status'],'invalid_record')
+        self.assertTrue({'unidentified_claim','missing_conditions'}<={x['code'] for x in c.report(d)['issues']})
+
+    def test_unknown_and_duplicate_ids(self):
+        d=make();d['claims'].append(copy.deepcopy(d['claims'][0]));d['representations'][0]['claim_ids']=['missing']
+        self.assertTrue({'duplicate_id','unknown_link'}<={x['code'] for x in c.report(d)['issues']})
+
+    def test_cli_controls(self):
+        with tempfile.TemporaryDirectory() as td:
+            x=Path(td)/'a.json';y=Path(td)/'b.json';x.write_text(json.dumps(make()));y.write_text(json.dumps(make()))
+            proc=subprocess.run([sys.executable,str(SCRIPT),'compare',str(x),str(y)],capture_output=True,text=True,check=True)
+            self.assertEqual(json.loads(proc.stdout)['status'],'no_protected_differences')
+            y.write_text('{"mode":"design","mode":"review"}')
+            proc=subprocess.run([sys.executable,str(SCRIPT),'validate',str(y)],capture_output=True,text=True)
+            self.assertEqual(proc.returncode,2);self.assertEqual(json.loads(proc.stdout)['status'],'invalid_record')
+
+    def test_review_unproved_and_unknown_link(self):
+        d=make();d['reviews']=[dict(id='r',status='verified',location='panel A', intended_claim_ids=['g'],evidence='')]
+        self.assertIn('unproved_review',{i['code'] for i in c.report(d)['issues']})
+
+if __name__=='__main__': unittest.main()

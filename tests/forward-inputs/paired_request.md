@@ -1,0 +1,2 @@
+Author request: Review this public-facing medical statistics example. Suggest an appropriate plot and caption from exactly these synthetic paired observations, state whether an improvement has been established, and avoid claiming a clinical result.
+Subject paired scores before and after: A 3→5, B 4→2, C 7→9, D 8→6; scale 0–10. No uncertainty model or clinical definition supplied. Both means equal 5.5. Draft caption: "An impressive improvement in overall scores." The current slide has two equal average bars.

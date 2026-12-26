@@ -1,0 +1,24 @@
+# Scientific writing and evidence-preserving revision
+
+The desired result is natural, accurate research communication. Do not substitute a generic polished narrative for the author's scientific reasoning. For a paper, retain the intended audience, author/field terminology and any explicitly supplied examples. Do not alter citations or scientific meaning merely to make prose sound human.
+
+## Evidence before language
+
+Make the most important factual claims explicit with a stable identifier where necessary: object/sample, measured metric, value and unit, reference condition and source location, plus whether it is directly observed, derived, inferred or hypothesized. A number only has meaning when its object and metric remain associated. Keep factual equality, uncertainty, negative findings and comparative group membership separate. Avoid comparing non-equivalent denominators. If missing data, say which comparison cannot be made. Distinguish measured maxima on tested grid points from continuous intrinsic optima; evidence of association from cause; assigned peaks from conclusively proven mechanisms.
+
+During revision preserve formulae and symbols, source values, measurement conditions, figure and table references, citation fields and equation identity. Use the document/editor operations appropriate to the artifacts, and validate readback. Never silently replace citations or rewrite live scientific data. For explicit quoted strings or exact source facts, keep exact meaning while following the user's requested language. Revisions can improve flow and reduce repetitive generic evaluations while keeping standard method phrasing when useful for comparability.
+
+## Sentence and paragraph decisions
+
+- A result should state a specific observation, comparison or evidence before its interpretation when that improves clarity. Vary paragraph structure according to what the evidence warrants: counterexample, open question, measured finding, or connection to previous evidence.
+- Prefer a measured comparison over unsupported superlatives or claims of synergy. But repeated technical terms, precise scientific vocabulary, parallel methods and deliberate emphasis may be necessary. No blacklist of words, mandated sentence lengths or random errors.
+- Preserve qualifiers: in the measured conditions, tested range, particular sample, observed signal, hypothesis. Do not turn a tentative assignment into proof, correlated change into a causal mechanism, or a single material result into a universal claim.
+- For authorship/style, infer preferred syntax and terminology only from supplied or clearly authorized representative texts. Distinguish current instructions from a long-term personal preference. Do not intentionally degrade writing or try to evade AI-detection tools.
+
+## Concrete comparison
+
+With an explicit before/after claim record, compare claims by stable identity, not by the set of numbers present. For example, on a synthetic sample a measured yield 82% and FE 46% cannot be swapped even though the report still contains both numbers. A new table row/column order is fine if the sample/metric bindings are preserved. When the document layout alone does not prove identity, mark it unresolved rather than conclude equivalence. The optional script checks explicit ledgers only; verify actual document tables, captions and source artifacts separately with the user's native tools. When reviewing only, provide evidence and suggestions before any edit. Do not apply repairs silently.
+
+## Journal policy
+
+Different publishers distinguish language aid, data visualization, generated art, research image manipulation and methodological AI use. Verify the current policy of the target journal directly; describe the actual AI participation and follow required disclosure. Editable OOXML, coherent styling or changing colors does not establish compliance. Never alter underlying experimental images or data to make a paper more persuasive. Keep uncertainty and evidence authentic.
