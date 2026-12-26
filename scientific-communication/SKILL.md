@@ -14,7 +14,7 @@ Improve what a reader understands, not whether a deliverable looks like a partic
 - **Review:** read the intended claim and source evidence, then examine the actual delivered figure/text separately. Report what a reader is likely to take away versus the intended claim, the concrete location of any mismatch, and a minimal corrective option. Distinguish an independently verified fact from a design judgment or unresolved question.
 - **Multi-format:** maintain the same scientific identities, definitions and evidence across paper, SI, slides and web. Adapt organization and detail to the audience and medium; preserve a readable static fallback when useful.
 
-For substantial tasks, make an explicit short record of the reader question, primary and supporting claims, source locations, conditions, units and strength of each claim, chosen representation and verification plan. You can use the lightweight [plan and review contract](references/contract.md) when the record needs handoff, machine-checking or repeatable revisions; do not force JSON on casual questions. The optional `scripts/check_communication.py` checks that explicit records agree and identifies incomplete evidence. It does **not** extract or verify claims from arbitrary documents, judge visual quality, or certify scientific correctness.
+For a clear, local wording fix, return the edit directly. For substantial work, keep a short record of the question, claims, evidence, conditions, units, claim strength, representation and checks. To create or fix a structured handoff, use the [record contract](references/contract.md). For two existing records, run `python scripts/check_communication.py compare before.json after.json` first; consult the [comparison notes](references/compare-records.md) only for unclear results. This checks explicit records, not the artifacts or scientific truth.
 
 ## Select the relevant reference
 
@@ -23,7 +23,7 @@ For substantial tasks, make an explicit short record of the reader question, pri
 - Slides, live explanations, accessible static fallback and cross-media relationships: [cross-format.md](references/cross-format.md).
 - Source studies, implementation ideas and their limits: [research-basis.md](references/research-basis.md). Read it when a proposed rule is disputed or a design trade-off needs justification; do not load the whole research corpus for each request.
 
-When executing, use the user's actual data and available editor or drawing tool. A design plan can be handed to PowerPoint, Origin, Word or any appropriate renderer; this skill works without them and does not issue an edit merely because a review suggests one. Never fabricate data, curve points, uncertainty or hidden geometry to satisfy a design.
+Planning and review need no editor. Work from the actual data in the user's chosen editor when execution is requested; a review alone does not authorize an edit. Never invent data, curve points, uncertainty or hidden geometry.
 
 ## Close the loop
 

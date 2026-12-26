@@ -1,0 +1,9 @@
+# Does a one-line caption fix trigger a full review?
+
+No: five independent literal-edit runs across baseline and candidates preserved every other character and loaded only the entrypoint, not a citation corpus, drawing workflow or claim ledger. The more useful change was to separate **creating a structured handoff** from **interpreting differences between pre-existing records**. The release also says explicitly that planning/review need no editor.
+
+In the observed baseline-to-blind-candidate pilot, one results-and-talk handoff loaded 19,067 → 16,985 UTF-8 bytes of guidance. It retained both coupons' stationary and first-moving stops (15°/20°; 25°/30°), did not claim exact onset or molecular adhesion, and produced an explicit record that passed on first validation; it was validated a second time. The case comparing two existing records is an important counterexample: the fast baseline reader needed 4,755 B while the last pilot reader consulted an extra reference for a total of **6,913 B**. Both recognized that only the review target had moved and the new slide needs fresh evidence. No universal cost, billed-token or time saving was measured.
+
+The release adds the exact 36-byte independence sentence to the blind-tested V2 text; the public checker is byte-identical. The suite contains observed per-file logs, before/after/pilot patches, three task packets and real outputs. It identifies the late cloud rollback explicitly: most evidence was already checkpointed; the final W46 file is a labeled reconstruction with separate successful structural/semantic replay, not a claim of original byte identity.
+
+[Reproducible trial](reproducible-trial.zip), 50,971 bytes, SHA-256 `bd9d986808cae877872bc23b264ff99fe8b35b8701e2344a8b62e1d421c21d87`. All 57 manifest files verified; extracted-file replay applied the patches to the exact source and regenerated the recorded verification report without model calls. Baseline `c226b32ce2194096d878eb519390d1f83dad744e`.
