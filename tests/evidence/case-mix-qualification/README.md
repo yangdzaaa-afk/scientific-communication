@@ -1,0 +1,9 @@
+# Case mix can reverse the supported grade recommendation
+
+On the same 400 synthetic pressure-retention tests, S7 leads S9 in the tested coupons (82% vs 71%), but S9 leads in the specified half-vitrified, half-open-pore order (80% vs 70%). The endpoint, unit and total tested per grade are identical. The samples assigned to the two grades have different substrate proportions: 80:20 vs 20:80. No fit or causal interpretation is needed.
+
+Three isolated model readers reviewed single-page purchasing briefs before checking the individual coupon records. The first caught a Results claim and a panel that incorrectly carried the pooled fractions into the projected order, while preserving the valid panel. A matched correct brief needed no scientific correction; the second reader suggested spelling out the substrate mix. The third received a follow-up with the mix disclosed and correctly explained the reversal from the page alone, retaining the figures and Results. Both correct-case readers offered optional wording, not required rework. This is a bounded synthetic study, not a human comprehension experiment.
+
+A separate verifier recomputes all four strata and checks the twelve actual PDF bar widths and their labels, Results and the follow-up caption. Seven public CLI calls show that an incorrect, well-formed transcription passes structural validation alone; source-grounded comparison identifies just its two wrong reference-order values. The checker does not independently read or certify a figure. No workflow or checker change was warranted.
+
+[Reproducible trial](reproducible-trial.zip), SHA-256 `31277e7ed194a91b5d4e8a0f0108078330c118910e30af6db086e9afa26e63d3`. Includes the original PDFs, PNGs, CSV and design note, reader prompts/outputs, generator, independent verifier, machine receipts and 42-file checksum manifest. Tested skill: `a71206a2c51e8e250bd23a7203f885ace16ed905`.
