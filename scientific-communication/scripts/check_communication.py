@@ -29,14 +29,19 @@ def named_metric(x: Any) -> bool:
     return any(c.isalpha() for c in s) and s not in UNIT_ONLY
 
 
-def is_number(x: Any) -> bool:
-    return isinstance(x, (str, int, float, Decimal)) and not isinstance(x, bool) and bool(NUMERIC.fullmatch(str(x).strip()))
+def number_token(x: Any) -> str | None:
+    """Only a whole decimal scalar, with ASCII or typographic minus (including E−n)."""
+    if isinstance(x, bool) or not isinstance(x, (str, int, float, Decimal)):
+        return None
+    token = str(x).strip().replace("−", "-")
+    return token if NUMERIC.fullmatch(token) else None
 
 
 def equal_value(a: Any, b: Any) -> bool:
-    if is_number(a) and is_number(b):
+    left, right = number_token(a), number_token(b)
+    if left is not None and right is not None:
         try:
-            return Decimal(str(a).strip()) == Decimal(str(b).strip())
+            return Decimal(left) == Decimal(right)
         except InvalidOperation:
             return False
     return type(a) is type(b) and a == b
@@ -104,7 +109,7 @@ def issues_for(doc: Any) -> list[dict[str, str]]:
         cond = val.get("conditions")
         if not nonblank(cond) and not (isinstance(cond, dict) and bool(cond) and all(nonblank(k) and v is not None for k, v in cond.items())):
             add("missing_conditions", pos, "State conditions or explicitly say they are not supplied.")
-        if is_number(val.get("value")) and not nonblank(val.get("unit")):
+        if number_token(val.get("value")) is not None and not nonblank(val.get("unit")):
             add("missing_unit", pos, "A numeric value requires a unit or explicit dimensionless label.")
         ev = links(f"{pos}/evidence_ids", val.get("evidence_ids"), src, empty_ok=val.get("strength") == "unknown")
         if val.get("strength") in ("observed", "derived", "inferred") and not any(src.get(x, {}).get("status") in {"verified", "provided"} for x in ev):
@@ -210,7 +215,16 @@ def load(path: Path) -> Any:
         return out
     def reject_constant(v: str) -> Any:
         raise ValueError(f"non-finite JSON constant: {v}")
-    return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique, parse_constant=reject_constant)
+    return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique, parse_float=Decimal, parse_constant=reject_constant)
+
+
+def _json_decimal(value: Any) -> float | str:
+    # Retain ordinary JSON number receipts when they round-trip; otherwise
+    # carry the exact endpoints as decimal text, never a rounded change.
+    if not isinstance(value, Decimal):
+        raise TypeError(f"Unsupported JSON value: {type(value).__name__}")
+    approx = float(value)
+    return approx if Decimal(str(approx)) == value else str(value)
 
 
 def main() -> int:
@@ -223,7 +237,7 @@ def main() -> int:
         result = report(load(args.record)) if args.operation == "validate" else compare(load(args.before), load(args.after))
     except (OSError, ValueError, TypeError) as exc:
         result = {"status": "invalid_record", "detail": str(exc)}
-    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    print(json.dumps(result, ensure_ascii=False, indent=2, default=_json_decimal, allow_nan=False))
     return 2 if result["status"] in {"invalid_record", "review_required"} else 0
 
 

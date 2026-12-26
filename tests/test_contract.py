@@ -105,6 +105,48 @@ class ContractTest(unittest.TestCase):
         row.update(status='not_applicable',location='narration',evidence='No narration in printed poster.')
         self.assertEqual(c.report(new)['status'],'structurally_valid')
 
+    def test_unicode_minus_and_exponent_are_numeric_not_free_text(self):
+        d = make()
+        row = d["claims"][0]
+        row.update(metric="potential", value="−0.60", unit="")
+        self.assertIn("missing_unit", {i["code"] for i in c.report(d)["issues"]})
+        row["unit"] = "V"
+        for v in ("-0.60", "-6.0e-1", "−6.0E−1", -0.6):
+            other = copy.deepcopy(d)
+            other["claims"][0]["value"] = v
+            self.assertEqual(c.compare(d, other)["status"], "no_protected_differences")
+        row.update(value="mottled − uncoated", unit="")
+        self.assertEqual(c.report(d)["status"], "structurally_valid")
+        other = copy.deepcopy(d)
+        other["claims"][0]["value"] = "mottled - uncoated"
+        self.assertEqual(c.compare(d, other)["changes"][0]["field"], "value")
+
+    def test_decimal_tokens_survive_cli_read_and_change_receipt(self):
+        # Two synthetic optical frequency ratios; using Python float literals
+        # to construct these inputs would destroy the difference before the test.
+        d = make()
+        d["claims"][0].update(metric="frequency ratio", value="SCALAR", unit="dimensionless")
+        template = json.dumps(d)
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp)/"a.json", Path(tmp)/"b.json"
+            def compare_tokens(left, right):
+                a.write_text(template.replace('"SCALAR"', left))
+                b.write_text(template.replace('"SCALAR"', right))
+                cmd = [sys.executable, str(SCRIPT), "compare", str(a), str(b)]
+                proc = subprocess.run(cmd, capture_output=True, text=True)
+                return proc.returncode, json.loads(proc.stdout)
+            left, right = "1.00000000000000002", "1.00000000000000003"
+            rc, out = compare_tokens(left, right)
+            self.assertEqual((rc, out["status"]), (2, "review_required"))
+            self.assertEqual([(x["field"], x["before"], x["after"]) for x in out["changes"]],
+                             [("value", left, right)])
+            rc, out = compare_tokens(left, '"1.000000000000000020"')
+            self.assertEqual((rc, out["status"]), (0, "no_protected_differences"))
+            # Ordinary decimal endpoints remain JSON numbers, not mandatory strings.
+            rc, out = compare_tokens("0.125", "0.375")
+            self.assertEqual((rc, out["changes"][0]["before"], out["changes"][0]["after"]),
+                             (2, 0.125, 0.375))
+
     def test_cli_controls(self):
         with tempfile.TemporaryDirectory() as td:
             x=Path(td)/'a.json';y=Path(td)/'b.json';x.write_text(json.dumps(make()));y.write_text(json.dumps(make()))
