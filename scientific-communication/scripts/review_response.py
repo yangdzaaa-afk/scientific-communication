@@ -58,7 +58,9 @@ def with_headings(blocks, omitted=0, styles=None, table_locs=()):
         section = HEADINGS.get(heading)
         bib = BIB_HEADING.fullmatch(heading)
         if bib: section = "references"
-        if not (bib and loc in table_locs) and (section or (styles and loc in styles) or re.match(r"^#{1,6}\s+",text.strip())):
+        # Table cells remain searchable passages in the surrounding section. A cell
+        # label (even "Results" or a Heading-styled label) is not a document section.
+        if loc not in table_locs and (section or (styles and loc in styles) or re.match(r"^#{1,6}\s+",text.strip())):
             last = {"text": text, "location": loc, "recognized_section": section}
         if last:
             locs[loc] = last

@@ -115,6 +115,7 @@ class PacketTests(unittest.TestCase):
         e,r=self.probe(["--check","response","--main","received.md","--previous-main","draft.md","--reply","reply.txt"])
         self.assertEqual(e,2);self.assertIn("different_heading_check_location",[x["code"] for x in r["findings"]])
         self.assertEqual(r["findings"][0]["priority"],"inspect")
+        self.assertIn(dict(file="received.md",location="line 1",excerpt="Methods"),r["findings"][0]["evidence"])
     def test_section_and_missing_old_boundaries(self):
         e,r=self.probe(["--check","response","--main","received.md","--reply","reply.txt"])
         self.assertEqual(e,0);self.assertIn("no previous version"," ".join(r["coverage"]["response"]["limits"]))

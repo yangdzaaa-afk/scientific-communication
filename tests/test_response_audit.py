@@ -99,6 +99,31 @@ class ResponseAudit(unittest.TestCase):
         self.assertIn('no explicit', self.check(plain,new,ok=False))
 
 
+    def test_word_table_headers_are_not_manuscript_sections_or_count_scopes(self):
+        claim='The shutter closed first.'
+        letter=self.txt('reply.txt','Reviewer 1\nComment 1: Report the order in Results.\nResponse: We revised the Results section of the manuscript to read: “'+claim+
+            '”\nComment 2: Link Results to the count.\nResponse: The revised Results section refers readers to Table S1.')
+        table=lambda x:'<w:tbl><w:tr><w:tc>'+x+'</w:tc></w:tr><w:tr><w:tc>'+p(claim)+'</w:tc></w:tr></w:tbl>'
+        ptr=p('The events are listed in Table S1.')
+        for header in (p('Results'),p('Readout').replace('<w:p>','<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>')):
+            ms=docx(self.tmp/'ms.docx',p('Methods')+table(header)+ptr+p('Results')+p('Observations are pending.'))
+            a,b=self.check(letter,ms)['items']
+            q,=a['checks'];self.assertEqual(q['locations'],{'main_after':['body paragraph 3']})
+            self.assertEqual(q['section_evidence']['check'],'different_heading_check_location')
+            self.assertEqual(q['section_evidence']['nearest_preceding_heading']['body paragraph 3'],
+                             dict(text='Methods',location='body paragraph 1',recognized_section='methods'))
+            self.assertEqual(b['statement_evidence'][0]['finding'],'inspect_scope_or_missing_source')
+        # The ordinary table text still counts under a genuine Results section; a
+        # misleading cell does not reset the next body paragraph's parent either.
+        ms=docx(self.tmp/'ms.docx',p('Results')+table(p('Methods'))+ptr)
+        a,b=self.check(letter,ms)['items']
+        self.assertEqual(a['checks'][0]['section_evidence']['check'],'matching_heading')
+        self.assertEqual(b['statement_evidence'][0]['finding'],'matching_source_token')
+        ms=docx(self.tmp/'ms.docx',table(p('Results'))+ptr)
+        a,b=self.check(letter,ms)['items']
+        self.assertEqual(a['checks'][0]['section_evidence']['check'],'check_context')
+        self.assertEqual(b['statement_evidence'][0]['finding'],'inspect_scope_or_missing_source')
+
     def test_title_in_bibliography_is_located_but_not_in_promised_results(self):
         sentence='Lined sockets suppressed rattle.'
         reply=self.txt('reply.txt','Reviewer 1\nComment 1: Locate the result.\nResponse: We revised the Results section of the manuscript to read: “'+sentence+'”')
