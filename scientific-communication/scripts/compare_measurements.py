@@ -92,26 +92,30 @@ CONTRAST=re.compile(r'\bwhereas\b|(?<=,)\s*(?:while|but)\b|(?<=[，,])\s*(?:但(
 
 def contrast_scope(q,sub,unit,token,selectors):
     """Locate an attempted cross-arm binding, not the scientifically correct condition."""
+    if not selectors:return []  # No separately selected condition or locator to bind.
     parts=CONTRAST.split(q)
     if len(parts)==1:return []
+    # Count mode has no unit; retain the existing scalar evidence key for prior consumers.
+    flag='has_selected_count' if unit is None else 'has_selected_scalar'
     if re.match(r'^whereas\b',q,re.I):
         # In “Whereas X, Y”, the leading word itself is not the arm boundary.
         clauses=re.split(r',\s+',q)
         if len(clauses)!=2:
-            return [dict(quote=q,selected_phrases=[],has_selected_scalar=False,
-                         note='Cannot locate a single boundary after the leading contrast.')]
+            return [{'quote':q,'selected_phrases':[],flag:False,
+                     'note':'Cannot locate a single boundary after the leading contrast.'}]
         parts=[arm for clause in clauses for arm in CONTRAST.split(clause)]
     located=[]
     for arm in (p.strip() for p in parts if p.strip()):
         anchors=[s for s in selectors if has(arm,s)]
-        present=any(t['token']==token for t in scalars(arm,sub,unit))
+        found=counts(arm,sub) if unit is None else scalars(arm,sub,unit)
+        present=any(t['token']==token for t in found)
         if present and anchors==selectors:return []
         if present or anchors:
-            located.append(dict(quote=arm,selected_phrases=anchors,has_selected_scalar=present))
+            located.append({'quote':arm,'selected_phrases':anchors,flag:present})
     # Keep the measured arm even if several earlier arms repeat the selector.
     if len(located)>4:
-        located=[a for a in located if a['has_selected_scalar']][:1]+[a for a in located if not a['has_selected_scalar']][:3]
-    return located or [dict(quote=q,selected_phrases=[],has_selected_scalar=False)]
+        located=[a for a in located if a[flag]][:1]+[a for a in located if not a[flag]][:3]
+    return located or [{'quote':q,'selected_phrases':[],flag:False}]
 
 def intervals(q):
     found=[]; bare_parentheticals={}
@@ -247,12 +251,13 @@ def analyze(a):
         known=r'^(?:RHE|SHE|NHE|SCE|Ag/AgCl|Fc/Fc[+⁺]|reversible hydrogen electrode|standard hydrogen electrode)(?=[ ,()]|$)'
         if any(v and not re.match(known,v,re.I) for v in refs) or l['reference']!=h['reference'] or (('potential' in subject.lower() or '电位' in subject) and a.unit in ('V','mV','µV') and not l['reference']):
             return done('reference_not_comparable','Electrode reference differs or is unstated; check reference records, not a guessed offset.')
+    if mode in ('cohort','metric'):
         for row,tok,c,at in zip(rows,(l,h),cond,(a.left_at,a.right_at)):
             selectors=list(dict.fromkeys(x for x in (c,at) if x))
             arms=contrast_scope(row['quote'],subject,a.unit,tok['token'],selectors)
             if arms:row['contrast_evidence']=arms
         if any('contrast_evidence' in row for row in rows):
-            return done('scope_across_contrast','The selected condition or locator and the metric/value could not be bound to the same explicit contrast arm. Check which control the source actually describes; do not compare the numbers yet.')
+            return done('scope_across_contrast','The selected condition or locator and the '+('count' if mode=='cohort' else 'metric/value')+' could not be bound to the same explicit contrast arm. Check which population or condition the source actually describes; do not compare the numbers yet.')
     r['compared']=True
     if mode=='band':
         for f in ('kind','level','estimand'):
@@ -285,7 +290,7 @@ def main(argv=None):
             for e in x['evidence'][:4]:
                 print('  '+e['location']+': '+e['quote'])
                 for arm in e.get('contrast_evidence',[]):
-                    cues=[repr(v) for v in arm['selected_phrases']]+(['selected metric/value'] if arm['has_selected_scalar'] else [])
+                    cues=[repr(v) for v in arm['selected_phrases']]+(['selected count'] if arm.get('has_selected_count') else ['selected metric/value'] if arm.get('has_selected_scalar') else [])
                     print('    '+(', '.join(cues) or arm.get('note','unbound'))+': '+arm['quote'])
             if not x['evidence']:
                 for e in x['other_context_examples']:print('  Other context, not compared — '+e['location']+': '+e['quote'])

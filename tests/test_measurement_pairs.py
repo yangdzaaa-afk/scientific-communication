@@ -36,6 +36,34 @@ class Pairs(unittest.TestCase):
         l='Trial: 3 hollow cores.\nRepeat: 5 hollow cores.';r='Reference: 3 hollow cores.'
         self.assertEqual(self.go(l,r,'--cohort','hollow cores')['status'],'ambiguous_selection')
         self.assertEqual(self.go(l,r,'--cohort','hollow cores','--left-at','Trial')['status'],'selected_numbers_match')
+    def test_count_cannot_borrow_condition_or_location_across_contrast(self):
+        left='The north bench accepted 18 distinct chime bars.'
+        for join,n in ((', whereas ',18),(', while ',13),(', but ',13)):
+            txt=f'The photo shows the north bench{join}the south bench accepted {n} distinct chime bars.'
+            for flag in ('--condition','--right-at'):
+                with self.subTest(join=join,flag=flag):
+                    v=self.go(left,txt,'--cohort','distinct chime bars',flag,'north bench',word=True)
+                    self.assertEqual(v['status'],'scope_across_contrast')
+                    self.assertFalse(v['compared']);self.assertEqual(v['differences'],[])
+                    row=v['sources'][1]['evidence'][0]
+                    self.assertEqual((row['location'],row['context']),('body paragraph 1',txt))
+                    a,b=row['contrast_evidence']
+                    self.assertEqual((a['selected_phrases'],a['has_selected_count']),(['north bench'],False))
+                    self.assertTrue(b['has_selected_count']);self.assertNotIn('has_selected_scalar',b)
+
+    def test_count_on_selected_side_keeps_real_agreement_difference_and_ambiguity(self):
+        args=['--cohort','distinct chime bars','--condition','free suspension']
+        left='For free suspension, the retained distinct chime bars (n=18) were measured.'
+        good='Whereas the cradle photo shows the mount, for free suspension we used 18 distinct chime bars.'
+        self.assertEqual(self.go(left,good,*args)['status'],'selected_numbers_match')
+        self.assertEqual(self.go(left,good.replace('18','17'),*args)['status'],'reported_numbers_differ')
+        bad='Whereas the photo shows free suspension, the felt cradle used 18 distinct chime bars.'
+        self.assertEqual(self.go(left,bad,*args)['status'],'scope_across_contrast')
+        two='For free suspension we saw 7 distinct chime bars, whereas the other set held 11 distinct chime bars.'
+        self.assertEqual(self.go(left,two,*args)['status'],'ambiguous_selection')
+        # No separately selected condition/locator: preserve a narrow check of the printed count.
+        self.assertEqual(self.go(left,good.replace('18','17'),'--cohort','distinct chime bars')['status'],'reported_numbers_differ')
+
     def test_band_uncertainty(self):
         v=self.go('The region in Figure 2b is a 90% prediction interval for a future core.',
         'Figure 2. (a) Response. (b) Bands are 95% confidence intervals for the mean width.', '--band','Figure 2b')
