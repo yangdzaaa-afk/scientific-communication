@@ -1,0 +1,64 @@
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+SCRIPT=Path(__file__).resolve().parents[1]/'scientific-communication/scripts/plan_storyline.py'
+HEAD='# Cycles before and after conditioning\n\n## 摘要\n\n在采样条件下，两个信号的变化方向不同。\n\n'
+BODY='## Results\n\nConditioning reduced the lag from 12 to 8 s (Fig. 2).\nThe comparison was at 4 °C.\n\nAt 30 °C, the medians were indistinguishable (Table S3).\n\nThis difference does not identify a mechanism.\n\n## Discussion\n\nA longer observation period may matter.\n'
+W='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+def docx(path,inner):
+    with ZipFile(path,'w') as z:z.writestr('word/document.xml','<w:document xmlns:w="'+W+'"><w:body>'+inner+'</w:body></w:document>')
+def wp(s):return '<w:p><w:r><w:t>'+s+'</w:t></w:r></w:p>'
+class StoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name);self.p=self.root/'draft.md';self.p.write_text(HEAD+BODY,encoding='utf8');self.n=self.root/'notes.txt';self.n.write_text('No separate replicates at 40 °C.',encoding='utf8')
+    def runcli(self,*args,bad=False,file=None):
+        r=subprocess.run([sys.executable,'-B',str(SCRIPT),str(file or self.p),*map(str,args),'--json'],capture_output=True,text=True)
+        if bad:self.assertEqual(r.returncode,2,(r.stdout,r.stderr));self.assertFalse(r.stdout);return r.stderr
+        self.assertEqual(r.returncode,0,r.stderr);return json.loads(r.stdout)
+    def inventory(self):return self.runcli('--notes',self.n)['inventory']
+    def test_reverse_outline_excerpts_and_locations(self):
+        m=self.inventory();p=next(p for p in m if 'Conditioning reduced' in p['excerpt']);self.assertEqual(p['location'],'lines 9–10');self.assertEqual(p['section'],'Results');self.assertEqual(p['figure_mentions'],['Fig. 2']);self.assertEqual(m[-1]['source'],'N1.');self.assertEqual(m[-1]['section'],'[unclassified]')
+    def test_paging_search_and_no_implicit_cropping(self):
+        self.p.write_text('## Results\n\n'+'\n\n'.join(f'Batch {i}: inspection.' for i in range(51)))
+        total=self.runcli();self.assertEqual(total['window'],{'matched':52,'offset':0,'shown':40,'next_offset':40});r=self.runcli('--offset','40');self.assertEqual(r['window']['shown'],12);self.assertIsNone(r['window']['next_offset']);r=self.runcli('--section','results','--find','Batch 17');self.assertEqual(r['window']['shown'],1);self.assertEqual(r['inventory'][0]['excerpt'],'Batch 17: inspection.');self.assertEqual(self.runcli('--section','not present')['window']['matched'],0);self.runcli('--limit',0,bad=True)
+    def test_path_selected_roles_are_not_automatically_inferred(self):
+        m=self.inventory();a=m[4];n=m[-1];r=self.runcli('--notes',self.n,'--question','What was not tested?','--beat','material boundary',n['id'],'--beat','comparison',a['id']);self.assertEqual([p['id'] for p in r['reader_path']],[n['id'],a['id']]);self.assertEqual(r['reader_path'][1]['text'],'Conditioning reduced the lag from 12 to 8 s (Fig. 2).\nThe comparison was at 4 °C.');self.assertEqual(r['inventory'],[])
+    def test_mixed_paragraph_selects_two_roles_without_losing_context(self):
+        m=self.inventory();p=m[4];s='The comparison was at 4 °C.';r=self.runcli('--question','scope?','--quote','condition',p['id'],s,'--beat','context',m[5]['id'],'--quote','observation',p['id'],'from 12 to 8 s');x=r['reader_path'];self.assertEqual([a['proposed_role'] for a in x],['condition','context','observation']);self.assertEqual(x[0]['text'],x[2]['text']);q=x[0]['selected_quote'];self.assertEqual(x[0]['text'][q['start_char']:q['end_char_exclusive']],s)
+    def test_bad_repeated_or_partial_number_quote_rejected(self):
+        self.p.write_text('At −5 s, A gave 12.4. A gave 12.4.');p=self.runcli()['inventory'][0]
+        for q in ['5 s','2.4','A gave 12.4','unmeasured','']:
+            with self.subTest(q=q):self.runcli('--question','scope','--quote','observation',p['id'],q,bad=True)
+    def test_order_changes_only_order(self):
+        ps=self.inventory()[4:7];ids=[ps[i]['id'] for i in [1,0,2]];old=self.p.read_bytes();r=self.runcli('--question','reader first sees the null','--order',','.join(ids))['order_preview'];self.assertTrue(r['changed']);self.assertEqual([p['id'] for p in r['proposed_order']],ids);self.assertEqual(r['original_order'],[p['id'] for p in ps]);self.assertTrue(r['reread_after_move']);self.assertEqual(self.p.read_bytes(),old)
+        for p in r['proposed_order']:self.assertEqual(hashlib.sha256(p['text'].encode()).hexdigest(),p['sha256_text'])
+    def test_first_mention_order_preserves_prior_context_and_nonconsecutive_repeats(self):
+        self.p.write_text('## Introduction\n\nPrevious map (Fig. 3).\n\n## Results\n\nFrame (Fig. 1).\n\nEvidence (Fig. 2), with context (Fig. 3).\n');m=self.inventory();r=self.runcli('--question','Compare','--order',m[4]['id']+','+m[3]['id'])['order_preview']['literal_figure_table_order'];self.assertEqual(r,{'before':['Fig. 3','Fig. 1','Fig. 2'],'after':['Fig. 3','Fig. 2','Fig. 1'],'changed':True})
+    def test_no_change_is_an_explicit_valid_outcome(self):
+        ps=self.inventory()[4:6];r=self.runcli('--question','current order','--order',','.join(q['id'] for q in ps));self.assertFalse(r['order_preview']['changed']);self.assertIn('order is unchanged',r['order_preview']['boundary'])
+        plain=subprocess.check_output([sys.executable,'-B',str(SCRIPT),str(self.p),'--question','retain','--order',','.join(q['id'] for q in ps)],text=True);self.assertIn('Original order retained',plain);self.assertIn('First-mention order unchanged: Fig. 2, Table S3',plain)
+    def test_reject_missing_middle_duplicate_and_cross_section(self):
+        m=self.inventory()
+        for ids in [(4,6),(4,4),(6,8),(3,4)]:
+            with self.subTest(ids=ids):self.runcli('--question','x','--order',','.join(m[i]['id'] for i in ids),bad=True)
+    def test_stale_source_even_if_selected_sentence_unchanged(self):
+        key=self.inventory()[4]['id'];self.p.write_text(HEAD+BODY+'\nAnother point.',encoding='utf8');self.assertIn('stale',self.runcli('--question','x','--beat','result',key,bad=True))
+    def test_fence_blocks_do_not_become_evidence(self):
+        self.p.write_text('## Findings\n\nFirst paragraph.\n\n```\nFigure 999.\n```\n\nAnother paragraph.\n')
+        r=self.runcli();m=r['inventory'];self.assertEqual(len(m),3);self.assertEqual(r['omitted'][0]['omitted'],'fenced content');self.runcli('--question','x','--order',m[2]['id']+','+m[1]['id'],bad=True)
+    def test_note_cannot_be_inserted_into_manuscript_order(self):
+        a,*_,n=self.inventory();self.runcli('--notes',self.n,'--question','x','--order',n['id']+','+a['id'],bad=True)
+    def test_literal_scope_not_claim_for_head_tail(self):
+        self.p.write_text('a'*160+'not estimated'+'b'*170,encoding='utf8');m=self.runcli()['inventory'][0];self.assertNotIn('not estimated',m['excerpt']);self.assertIn('not estimated',self.runcli('--full')['inventory'][0]['text'])
+    def test_docx_ordinary_paragraph_styles_omissions(self):
+        d=self.root/'paper.docx';docx(d,'<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Stored heat</w:t></w:r></w:p>'+wp('Observed 37 °C.')+'<w:tbl><w:tr><w:tc>'+wp('DO NOT QUOTE')+'</w:tc></w:tr></w:tbl>'+'<w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p>'+wp('The reading later fell.'));r=self.runcli(file=d);self.assertEqual(len(r['inventory']),3);self.assertEqual(len(r['omitted']),2);self.assertEqual(r['inventory'][-1]['section'],'Stored heat');self.assertEqual(r['inventory'][-1]['location'],'body paragraph 4');self.assertNotIn('DO NOT QUOTE',json.dumps(r))
+    def test_no_miscellaneous_input_or_silent_precision_changes(self):
+        self.runcli('--notes',self.p,bad=True);self.runcli('--beat','result',self.inventory()[4]['id'],bad=True)
+        self.p.write_text('检测值 −0.60 V，未校正。',encoding='utf8');self.assertEqual(self.runcli('--full')['inventory'][0]['text'],'检测值 −0.60 V，未校正。')
+if __name__=='__main__':unittest.main()
