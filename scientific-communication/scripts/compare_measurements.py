@@ -22,7 +22,7 @@ REF=re.compile(r'^\s*\(?(?:vs\.?|versus|relative to|referenced to|相对于)\s*(
 _UNIT_FACTOR = UNIT_SET - {'percentage points','percentage point','个百分点','%'} | set(
     'N J W C F H S T Wb Bq Gy Sv kat mol cd sr rad lm lx Ω Ohm ohm'.split())
 _TRAILING_UNIT_FACTOR = re.compile(
-    r'^[^\S\n]+(?:'+'|'.join(re.escape(x) for x in sorted(_UNIT_FACTOR,key=lambda x:(-len(x),x)))
+    r'^[^\S\n]+(?:(?i:per)|'+'|'.join(re.escape(x) for x in sorted(_UNIT_FACTOR,key=lambda x:(-len(x),x)))
     +r')(?![\w])')
 
 def literal(t):

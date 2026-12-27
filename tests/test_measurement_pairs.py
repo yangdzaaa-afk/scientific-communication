@@ -38,6 +38,17 @@ class Pairs(unittest.TestCase):
                                  'For the new coating, thickness was 4 mm.',
                                  '--metric','thickness','--condition','new coating','--unit','mm')['status'],
                          'selected_numbers_match')
+    def test_per_denominator_is_not_a_standalone_unit(self):
+        args=('--metric','Loading','--condition','batch A','--unit')
+        plain='For batch A, Loading was 2 mg.'
+        for compound in ('mg per kg','mg per specimen','mg PER day'):
+            normalized=f'For batch A, Loading was 2 {compound}.'
+            with self.subTest(compound=compound):
+                self.assertFalse(self.go(normalized,plain,*args,'mg')['compared'])
+                self.assertEqual(self.go(normalized,normalized,*args,compound)['status'],'selected_numbers_match')
+        # Ordinary trailing prose, including a separate attribution, is not a denominator.
+        for extra in (' after drying',', per the operating protocol'):
+            self.assertTrue(self.go(plain[:-1]+extra+'.',plain,*args,'mg')['compared'])
     def test_cohort_count_and_source(self):
         v=self.go('Two scans each. We used 13 hollow cores.','Title\nThere were 12 hollow cores.', '--cohort','hollow cores',word=True)
         self.assertEqual(v['status'],'reported_numbers_differ');self.assertEqual(v['sources'][1]['evidence'][0]['location'],'body paragraph 2')

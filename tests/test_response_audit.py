@@ -54,6 +54,19 @@ class ResponseAudit(unittest.TestCase):
         self.assertEqual(report["items"][0]["checks"][0]["finding"],"located_no_before_copy")
         self.assertIn("unsupported",report["letter_warnings"][0]["reason"])
 
+    def test_reviewer_heading_wrappers_and_unidentified_addressees(self):
+        main=self.txt("main.md","The mirror was realigned.")
+        headings=["Reviewer 1","## **Response to Reviewer 2**","Response to the Editor",
+                  "__Responses to Reviewer 3__","Response to Reviewer II","Reviewer 4"]
+        letter=self.txt("reply.md","\n".join(
+            line for h in headings for line in (h,"Comment 1: Describe alignment.",
+            "Response: We retained the original description.")))
+        report=self.check(letter,main)
+        self.assertEqual([i["reviewer"] for i in report["items"]],["1","2",None,"3",None,"4"])
+        self.assertTrue(all(i["response_text"]=="We retained the original description." for i in report["items"]))
+        self.assertEqual([w["text"] for w in report["letter_warnings"] if "text" in w],
+                         ["Response to the Editor","Response to Reviewer II"])
+
     def test_cross_file_science_and_reviewer_identity(self):
         ms = docx(self.tmp/'revised.docx', p('Recorded at 0.60 V versus RHE.')+p('Technical repeats shared a coupon.')+p('Common text.')+p('Common text.'))
         old = self.txt('submitted.md', 'Technical repeats shared a coupon.\nRecorded at 0.06 V versus RHE.')

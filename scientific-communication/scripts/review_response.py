@@ -279,7 +279,12 @@ def audit(letter, docs):
     outside, warnings = 0, []
     for loc, line in letter.blocks:
         line = line.strip()
-        r, c, a = REVIEWER.fullmatch(line), COMMENT.fullmatch(line), RESPONSE.fullmatch(line)
+        # Interpret whole-line Markdown emphasis only for reviewer section labels.
+        # Keep actual comments, quoted revisions and locations exactly as supplied.
+        heading = re.sub(r"^#{1,6}\s+", "", line)
+        wrap = re.fullmatch(r"(\*\*|__)(.+?)\1", heading)
+        if wrap: heading = wrap[2].strip()
+        r, c, a = REVIEWER.fullmatch(heading), COMMENT.fullmatch(line), RESPONSE.fullmatch(line)
         inline = INLINE.fullmatch(line)
         if r:
             reviewer, item, responding = r[1], None, False
@@ -298,7 +303,7 @@ def audit(letter, docs):
                     "inline_response_count":0,
                     "ambiguous_inline":bool(AMBIGUOUS_LIST.match(inline[2]) or re.search(r"\b(?:Response|Reply)\s*:|回复\s*[:：]",inline[2],re.I))}
             items.append(item)
-        elif re.match(r"^(?:#{1,6}\s*)?(?:(?:Responses?\s+to\s+)?Reviewer\s+(?:#?\d|[A-Z][:：.]|[A-Z]$)|审稿人\s*\S|(?:Comment|Point|意见|问题)\s*#?\s*\d)", line, re.I):
+        elif re.fullmatch(r"(?:(?:Responses?\s+to\s+)?(?:the\s+)?Editors?|(?:Responses?\s+to\s+)?Reviewer\s+#?[A-Za-z]+)\s*[:：.]?", heading, re.I) or re.match(r"^(?:#{1,6}\s*)?(?:(?:Responses?\s+to\s+)?Reviewer\s+(?:#?\d|[A-Z][:：.]|[A-Z]$)|审稿人\s*\S|(?:Comment|Point|意见|问题)\s*#?\s*\d)", heading, re.I):
             warnings.append({"letter_location":loc, "text":line,
                              "reason":"unsupported point/reviewer heading; inspect following blocks"})
             reviewer, item, responding = None, None, False
