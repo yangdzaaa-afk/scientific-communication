@@ -1,6 +1,6 @@
 ---
 name: scientific-communication
-description: Plan, improve or critically review how scientific evidence is communicated in research figures, data visualizations, manuscripts, graphical abstracts, academic slides and explanatory web content. Use for scientific storytelling, human-readable research design, evidence-to-claim alignment, figure-caption-text emphasis, author-style preservation or reducing formulaic AI-like presentation. Not a plotting, document-formatting, data-processing or experimental-analysis engine; use the user's chosen tools for those operations.
+description: Review and improve scientific communication in manuscripts, SI, figures, abstracts, research slides and web content. Use for reviewer responses checked against Results/manuscript/SI (审稿回复、正文与 SI 证据核对), evidence-to-claim and figure-caption-text alignment, author voice, scientific storytelling and readable design. Not a plotting, document-formatting, raw-data processing or experimental-analysis engine; use the chosen tools for those tasks.
 ---
 
 # Scientific communication
@@ -8,6 +8,8 @@ description: Plan, improve or critically review how scientific evidence is commu
 Improve what a reader understands, not whether a deliverable looks like a particular template. Keep the scientific content, original data, uncertainty, author intent and editability requirements intact. A plain diagram can be exactly right; sophisticated effects are useful only when they communicate something or reproduce the requested source. Do not pursue AI-detector scores, disguise authorship, add unsupported claims or equate file format with journal compliance.
 
 ## Choose the work
+
+**Reviewer response and evidence:** when asked whether a proposed reply is supported by Results, Methods, manuscript or SI, separate each requested change, the proposed claim and the supplied evidence. For a small inline case, answer directly using the evidence already supplied; no file creation or tool is needed. Never say a revision, additional experiment or extended observation was completed unless the source establishes it. If revised files or multiple reviewer items are involved, use [the actual-file check](references/reviewer-response.md) instead of trusting the reply's claim.
 
 - **Replicate or edit a supplied artifact:** follow its actual visual/linguistic style and user's edit scope. Do not redesign or apply this skill's optional suggestions unless asked. Inspect the output and report what could not be faithfully reproduced.
 - **Design or improve expression:** establish the intended reader, medium, question, claim and available evidence before selecting the representation. Separate fact, interpretation and hypothesis; make the evidence boundary apparent. Choose a reading order and visual hierarchy from those facts, not from a universal layout.

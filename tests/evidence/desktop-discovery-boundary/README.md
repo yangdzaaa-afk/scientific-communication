@@ -1,0 +1,5 @@
+# Installed-client discovery boundary
+
+Observed with a previous frozen installation: an ordinary non-research control did not load a Skill. A short inline referee-response evidence mismatch was answered correctly without loading scientific-communication. Explicit selection of scientific-communication loaded its installed description and reviewer-response reference, and its response did not assert completion of an unsupported edit. This is not evidence of a broken script or a need for every simple question to load a Skill.
+
+The new frontmatter explicitly names reviewer-response evidence checking (English/Chinese), Results, manuscript and SI, while retaining the boundary against plotting, formatting and raw experimental analysis. The short inline path avoids unnecessary tools; actual files or multi-item claims use the existing evidence-bound reviewer-response workflow. Preserve the author and scientific evidence boundary. Explicitly distinguish intended routing from actual installed-client selection; verify that in real use after installation. No client behavior is established by the metadata guard. Fixtures and examples are synthetic.
