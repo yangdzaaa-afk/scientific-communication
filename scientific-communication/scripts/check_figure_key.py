@@ -55,6 +55,12 @@ FIG_HEAD = re.compile(rf"^\s*{FIG_PREFIX}(?P<id>S?\d+)(?:(?P<p>[a-z])|\s*[（(](
                       r"\s*(?P<sep>[:：.。—–-]|$)\s*(?P<body>.*)$", re.I)
 KEY_HEADING = re.compile(r"(?:(?:author[- ]approved|source|original|written)\s+)?(?:encodings?|(?:marker |figure |symbol )?keys?|legends?|captions?)|(?:作者确认的?)?(?:图例|编码|标记说明)", re.I)
 
+# “Shift vs. the blank” is one literal meaning. A bare comparator, including
+# one before the next explicit panel, is not a completed definition.
+NEXT_PANEL_PAIR = rf"[（(][a-z][）)]\s*(?:(?:the|a|an)\s+)?{KEY}\s*{VERB}"
+CLAUSE_END = re.compile(rf"[;；。!！]|(?<!\bvs)\.(?=\s|$)|\.(?=\s+{NEXT_PANEL_PAIR})|(?<=[?？])", re.I)
+DANGLING_COMPARISON = re.compile(r"\b(?:vs\.?|versus)$", re.I)
+
 def figure_numbers(text):
     return {m["id"].upper() for line in text.splitlines() if (m:=FIG_LEAD.match(line))}
 
@@ -92,7 +98,7 @@ def declarations(text):
                 continue
             line = body
         inherited = scope
-        for raw in re.split(r"[;；。!！]|\.(?=\s|$)|(?<=[?？])", line):
+        for raw in CLAUSE_END.split(line):
             raw = raw.strip()
             if not raw:
                 continue
@@ -125,6 +131,9 @@ def declarations(text):
                         match = PAIR.fullmatch(segment)
                         if match:
                             value = literal(match["value"])
+                            if DANGLING_COMPARISON.search(value):
+                                pending.append({"line":i,"scope":scope,"quote":segment,"reason":"comparison reference not stated in this clause"})
+                                continue
                             # English finite verb must end before its complement.
                             word_verb = match["verb"].isascii() and match["verb"][-1:].isalpha()
                             bad_boundary = word_verb and (not segment[match.end("verb"):][:1].isspace() or

@@ -23,6 +23,45 @@ class FigureKeyTests(unittest.TestCase):
         self.assertEqual(report["findings"][0]["other_source_keys"],["filled triangle"])
         self.assertEqual(report["findings"][0]["caption"][0]["quote"],"open triangles denote outlet")
 
+    def test_reused_mark_compares_reference_after_vs_not_shared_prefix(self):
+        src='(a) Open diamonds denote bow change vs. the free rim. (b) Open diamonds denote bow change vs. the loaded rim.'
+        self.assertEqual(K.compare(src,src)['status'],'explicit_bindings_match')
+        r=K.compare(src,src.replace('the loaded rim','the free rim'))
+        self.assertEqual([(f['scope'],f['code']) for f in r['findings']],[('a','literal_match'),('b','wording_needs_review')])
+        change=r['findings'][1];self.assertEqual(change['source'][0]['literal'],'bow change vs. the loaded rim')
+        self.assertEqual(change['caption'][0]['literal'],'bow change vs. the free rim')
+        self.assertIn('the loaded rim',change['source'][0]['quote'])
+
+    def test_within_panel_reference_swap_and_parenthetical_comparator(self):
+        src='(a) Open triangles indicate drift vs. (b) baseline; filled triangles indicate drift vs. (c) baseline.'
+        obs=src.replace('(b) baseline','(TEMP) baseline').replace('(c) baseline','(b) baseline').replace('(TEMP) baseline','(c) baseline')
+        r=K.compare(src,obs)
+        self.assertEqual(codes(r),['assigned_another_key_meaning']*2)
+        self.assertEqual(r['findings'][0]['other_source_keys'],['filled triangle'])
+
+    def test_dangling_comparison_is_not_a_completed_key(self):
+        for cmp in ('vs','vs.','VS.','versus'):
+            s=f'(a) Open diamonds denote bow change {cmp}'
+            r=K.compare(s,s);self.assertEqual(r['status'],'review_required')
+            self.assertEqual(r['source_definitions'],0);self.assertIn('reference not stated',r['unparsed']['source'][0]['reason'])
+        s='(a) Open diamonds denote bow change vs. (b) Open diamonds denote absolute bow.'
+        r=K.compare(s,s);self.assertEqual(codes(r),['literal_match']);self.assertEqual(r['findings'][0]['scope'],'b')
+        self.assertEqual(r['unparsed']['source'][0]['scope'],'a')
+        split='(a) Open diamonds denote bow change vs.\nthe free rim.'
+        self.assertEqual(K.compare(split,split)['status'],'review_required')
+
+    def test_svg_only_reference_drift_stays_on_its_layer_and_panel(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d);s=base/'source.txt';c=base/'caption.txt';v=base/'key.svg'
+            rows=['Fig. S4a: Open diamonds denote bow change vs. the free rim.','Fig. S4b: Open diamonds denote bow change vs. the loaded rim.']
+            s.write_text('\n'.join(rows));c.write_text('\n'.join(rows));v.write_text('<svg xmlns="http://www.w3.org/2000/svg"><text id="key-a">'+rows[0]+'</text><text id="key-b">'+rows[1].replace('loaded','free')+'</text></svg>')
+            files=[s,c,v];old=[f.read_bytes() for f in files]
+            q=subprocess.run([sys.executable,'-B',str(ENTRY.parent/'review_packet.py'),'--check','keys','--key-source',str(s),'--key-caption',str(c),'--legend-svg',str(v),'--json'],capture_output=True,text=True)
+            self.assertEqual(q.returncode,2,q.stderr);hit,=json.loads(q.stdout)['findings']
+            self.assertEqual(hit['code'],'wording_needs_review');self.assertIn('written_legend (b)',str(hit))
+            self.assertIn('SVG text 2 #key-b',str(hit));self.assertNotIn('#key-a',str(hit))
+            self.assertEqual(old,[f.read_bytes() for f in files])
+
     def test_same_symbol_varies_by_panel_and_only_the_wrong_panel_is_flagged(self):
         s="(a) Asterisks denote adsorbed species.\n(b) Asterisks denote excluded measurements."
         good="Figure 7. (a) * = adsorbed species; (b) * = excluded measurements."
