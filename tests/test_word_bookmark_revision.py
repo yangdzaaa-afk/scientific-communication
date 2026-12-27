@@ -128,6 +128,38 @@ class WordBookmarkTests(unittest.TestCase):
         self.assertNotEqual(report["base_sha256"]["manuscript"], report["checked_sha256"]["manuscript"])
         self.assertEqual(report["checked_sha256"]["manuscript"], hashlib.sha256(self.doc.read_bytes()).hexdigest())
 
+    def test_paired_word_proofing_marks_preserve_exact_text_and_source(self):
+        def mark(kind):
+            return '<w:proofErr w:type="' + kind + '"/>'
+        def proofed(text):
+            first, rest = text.split(" ", 1)
+            return target(text).replace(run_text(text),
+                mark("gramStart") + mark("spellStart") + run_text(first) + mark("spellEnd") +
+                run_text(" " + rest) + mark("gramEnd"))
+        package(self.doc, body=proofed(BEFORE))
+        self.assertEqual(self.check()["preview"], {"before": BEFORE, "after": AFTER})
+        package(self.doc, body=proofed(AFTER))
+        self.assertEqual(self.check("verify-text")["readback"]["target"]["paragraph_text"], AFTER)
+        self.sheet.write_text(self.sheet.read_text().replace(",4,11", ",4,15"))
+        self.check("verify-text", code=2)
+
+    def test_proofing_markers_do_not_hide_other_markup_or_incomplete_ranges(self):
+        begin='<w:proofErr w:type="spellStart"/>'; end='<w:proofErr w:type="spellEnd"/>'
+        text=run_text(AFTER)
+        for inside in (begin + text, text + end, begin + begin + text + end + end,
+                       begin + text + '<w:proofErr w:type="gramEnd"/>',
+                       '<w:proofErr w:type="other"/>' + text,
+                       '<w:proofErr w:type="spellStart" w:id="9"/>' + text + end,
+                       '<w:proofErr w:type="spellStart"><w:r/></w:proofErr>' + text + end,
+                       '<w:proofErr w:type="spellStart">different</w:proofErr>' + text + end,
+                       begin + '<w:ins w:id="7">' + text + '</w:ins>' + end,
+                       begin + '<w:fldSimple w:instr="REF Current">' + text + '</w:fldSimple>' + end):
+            with self.subTest(inside=inside):
+                package(self.doc, body=target(AFTER).replace(text, inside))
+                self.check("verify-text", code=2)
+        package(self.doc, body=target(AFTER).replace(START, begin + START).replace(END, end + END))
+        self.check("verify-text", code=2)
+
     def test_changed_native_bindings_or_renumbered_text(self):
         other = '<w:p w14:paraId="013A8252">'
         cases = [

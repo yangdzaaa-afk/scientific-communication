@@ -51,8 +51,9 @@ DECL_SIGNAL = re.compile(r"\b(?:denotes?|indicates?|represents?|stands? for|corr
 # on an isolated key heading applies to its following contiguous declaration rows.
 FIG_PREFIX = (r"(?:(?:(?:(?P<en_si>supplementary|supplemental|supporting(?:\s+information)?|SI)|(?P<en_main>main(?:[- ](?:text|article|paper|manuscript))?))\s+)?Fig(?:ure)?\.?\s*"
               r"|(?:(?P<zh_si>补充(?:材料)?|附)|(?P<zh_main>主文|正文))?图\s*)")
-FIG_LEAD = re.compile(rf"^\s*{FIG_PREFIX}(?P<id>S?\d+)", re.I)
-FIG_HEAD = re.compile(rf"^\s*{FIG_PREFIX}(?P<id>S?\d+)(?:(?P<p>[a-z])|\s*[（(](?P<q>[a-z])[）)])?"
+FIG_ID = r"(?P<id>(?:S[^\S\r\n]*)?\d+)"  # Preserve digits/leading zeros; only the S separator may vary.
+FIG_LEAD = re.compile(rf"^\s*{FIG_PREFIX}{FIG_ID}", re.I)
+FIG_HEAD = re.compile(rf"^\s*{FIG_PREFIX}{FIG_ID}(?:(?P<p>[a-z])|\s*[（(](?P<q>[a-z])[）)])?"
                       r"\s*(?P<sep>[:：.。—–-]|$)\s*(?P<body>.*)$", re.I)
 KEY_HEADING = re.compile(r"(?:(?:author[- ]approved|source|original|written)\s+)?(?:encodings?|(?:marker |figure |symbol )?keys?|legends?|captions?)|(?:作者确认的?)?(?:图例|编码|标记说明)", re.I)
 
@@ -67,7 +68,7 @@ def figure_headings(text):
     for i,line in enumerate(text.splitlines(),1):
         m=FIG_LEAD.match(line)  # Identity veto only; not a parsed declaration or evidence of a panel.
         if m:
-            ident=m["id"].upper()
+            ident="".join(m["id"].split()).upper()
             if not ident.startswith("S") and (m["en_si"] or m["zh_si"]): ident="S"+ident
             rows.append({"line":i,"quote":line.strip(),"scope":"figure","key":"figure identity","literal":ident})
     return rows

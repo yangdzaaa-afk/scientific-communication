@@ -61,6 +61,11 @@ class NumberedKeys(unittest.TestCase):
         for main in ("Main Figure 2","Main-text Figure 2","正文图2","主文图2"):
             self.assertEqual(K.compare(main+". Key"+rows,"Supplementary Figure 2. Key"+rows)["status"],"review_required")
             self.assertEqual(K.compare("Figure 2. Key"+rows,main+". Key"+rows)["status"],"explicit_bindings_match")
+        for sep in (" ", "\u00a0"):
+            spaced="Fig. S"+sep+"2(c): Blue circles denote run X."
+            self.assertEqual(K.compare(spaced,"Fig. S2c: Blue circles denote run X.")["status"],"explicit_bindings_match")
+            r=K.compare(spaced,"Fig. 2c: Blue circles denote run X.")
+            self.assertEqual(r["findings"][0]["source"][0]["quote"],spaced)
         contradiction="Main-text Figure S2. Key"+rows
         self.assertEqual(K.compare(contradiction,contradiction)["status"],"review_required")
         # Keep the pre-existing identity veto for undelimited line-leading numbers;
@@ -98,6 +103,18 @@ class NumberedKeys(unittest.TestCase):
                 else:
                     f,=payload["findings"];self.assertEqual(f["code"],"scope_unresolved")
                     self.assertEqual([v["location"] for v in f["evidence"]],["line 1","SVG text 1 #figure-id"])
+                for sep in (" ", "\u00a0"):
+                    spaced="Fig. S"+sep+"4. Key"
+                    q=execute(spaced,args);self.assertEqual(q.returncode,rc)
+                    if args is direct:
+                        v=json.loads(q.stdout)["figure_identity_conflict"]["written_legend"][0]
+                        self.assertEqual((v["literal"],v["quote"]),("S4"," ".join(spaced.split())))
+                    cap.write_text("Figure S4. Key\n"+row)
+                    self.assertEqual(execute(spaced,args).returncode,0)
+                    cap.write_text("Figure S04. Key\n"+row)
+                    self.assertEqual(execute(spaced,args).returncode,rc)
+                    cap.write_text("Figure 4. Key\n"+row)
+                self.assertEqual(execute("See Fig. S 4 for details.",args).returncode,0)
                 self.assertEqual(execute("Figure 4. Key",args).returncode,0)
                 # Unnumbered excerpt and incidental prose are not figure headings.
                 self.assertEqual(execute("Marker key",args).returncode,0)

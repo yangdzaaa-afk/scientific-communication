@@ -135,7 +135,23 @@ def native_target(doc, body, bookmark):
     require(len(nodes) >= 3 and nodes[0] is start and nodes[-1] is ends[0],
             "Bookmark must surround the entire paragraph text, without other markers.")
     words = []
+    proofing = set()
     for run in nodes[1:-1]:
+        # Word may split an ordinary technical name into runs around spelling
+        # or grammar annotations. These four empty markers do not supply text.
+        if run.tag == W + "proofErr":
+            kind = run.get(W + "type")
+            require(set(run.attrib) == {W + "type"} and not len(run) and not (run.text or "").strip()
+                    and kind in {"spellStart", "spellEnd", "gramStart", "gramEnd"},
+                    "Unsupported Word proofing marker inside bookmark.")
+            stem = kind.removesuffix("Start").removesuffix("End")
+            if kind.endswith("Start"):
+                require(stem not in proofing, "Ambiguous Word proofing range inside bookmark.")
+                proofing.add(stem)
+            else:
+                require(stem in proofing, "Unpaired Word proofing marker inside bookmark.")
+                proofing.remove(stem)
+            continue
         require(run.tag == W + "r" and len(run) and all(t.tag == W + "t" and not len(t) for t in run),
                 "Field, rich run, tracked change, break or other non-plain content inside bookmark.")
         for t in run:
@@ -144,6 +160,7 @@ def native_target(doc, body, bookmark):
             require(value == value.strip() or t.get("{http://www.w3.org/XML/1998/namespace}space") == "preserve",
                     "Unpreserved edge whitespace in Word text.")
             words.append(value)
+    require(not proofing, "Unclosed Word proofing range inside bookmark.")
     text = "".join(words)
     require(text.strip(), "Blank bookmarked text.")
     return {"bookmark": bookmark, "paragraph_id": pid, "paragraph_style": style_id, "paragraph_text": text}
