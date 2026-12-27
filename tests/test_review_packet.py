@@ -125,4 +125,16 @@ class PacketTests(unittest.TestCase):
         self.assertTrue(any(i["code"]=="manual_answer_review" and i["priority"]=="inspect" for i in r["findings"]))
         self.assertNotIn("check_first",r["counts"])
 
+    def test_bibliography_title_has_different_section_evidence_not_a_missing_quote(self):
+        quote='Lined sockets suppressed rattle.'
+        self.put('reply.txt','Reviewer 1\nComment 1: Locate the trial wording.\nResponse: We revised the Results section of the manuscript to read: “'+quote+'”')
+        self.put('received.md','Results\nOnly rotation counts were recorded in the portable rig.\nReferences\nFictional R1. '+quote)
+        args=['--check','response','--main','received.md','--reply','reply.txt']
+        code,r=self.probe(args);self.assertEqual(code,2);f,=r['findings'];self.assertEqual(f['code'],'different_heading_check_location')
+        self.assertIn('reference-list heading',str(f));self.assertIn(dict(file='received.md',location='line 3',excerpt='References'),f['evidence'])
+        self.put('received.md','Results\n'+quote+'\nReferences\nFictional R1. Other title.')
+        self.assertEqual(self.probe(args)[1]['findings'],[])
+        self.put('received.md','Results\n'+quote+'\nReferences\nFictional R1. '+quote)
+        self.assertIn('multiple_target_locations',{f['code'] for f in self.probe(args)[1]['findings']})
+
 if __name__=="__main__":unittest.main()

@@ -144,7 +144,10 @@ def run(args):
                             add("coverage" if code=="target_not_supplied" else "check_first" if code in ("not_located_in_target","only_in_other_revised_file") else "inspect",
                                 code, label+f": {q['target']}, "+code.replace("_"," "), ev)
                         if se and q["locations"].get(target) and se["check"]!="matching_heading":
-                            add("inspect",se["check"],label+": verify the stated section "+se["named_in_reply"],ev)
+                            heads=[h for h in se["nearest_preceding_heading"].values() if h and h["recognized_section"]=="references"]
+                            note="; matching words occur under a reference-list heading" if heads else ""
+                            section_ev=ev+[ref(paths[target],loc,txt) for loc,txt in dict.fromkeys((h["location"],h["text"]) for h in heads)]
+                            add("inspect",se["check"],label+": verify the stated section "+se["named_in_reply"]+note,section_ev)
             else:
                 if not (args.key_source and args.key_caption):
                     raise ValueError("need independent author key source and explicit caption excerpt for the same single figure")

@@ -45,13 +45,21 @@ HEADINGS = {"abstract": "abstract", "introduction": "introduction", "methods": "
             "材料与方法": "methods", "结果": "results", "讨论": "discussion", "结论": "conclusions"}
 
 
-def with_headings(blocks, omitted=0, styles=None):
+# A bibliography title may repeat a reported sentence without placing it in Results.
+BIB_HEADING = re.compile(r"(?:(?:\d{1,2}(?:\.\d{1,2}){0,2})[.)、]?\s+)?(?:references|bibliography|reference list|works cited|literature cited|参考文献|引用文献)", re.I)
+BIB_TARGET = re.compile(r"\b(?:references|bibliography|works cited|literature cited|reference list) section\b|参考文献(?:部分|章节)", re.I)
+
+
+def with_headings(blocks, omitted=0, styles=None, table_locs=()):
     # Exact standalone section names or supplied heading styles only. No page/layout inference.
     locs, last = {}, None
     for loc, text in blocks:
         heading = text.strip().lstrip("#").strip().rstrip(":：").casefold()
-        if heading in HEADINGS or (styles and loc in styles) or re.match(r"^#{1,6}\s+",text.strip()):
-            last = {"text": text, "location": loc, "recognized_section": HEADINGS.get(heading)}
+        section = HEADINGS.get(heading)
+        bib = BIB_HEADING.fullmatch(heading)
+        if bib: section = "references"
+        if not (bib and loc in table_locs) and (section or (styles and loc in styles) or re.match(r"^#{1,6}\s+",text.strip())):
+            last = {"text": text, "location": loc, "recognized_section": section}
         if last:
             locs[loc] = last
     return Source(blocks, omitted, locs)
@@ -76,7 +84,7 @@ def source(path):
     body = root.find(W + "body")
     if root.tag != W + "document" or body is None:
         raise ValueError("missing Word document body")
-    blocks, omitted, styles = [], 0, set()
+    blocks, omitted, styles, table_locs = [], 0, set(), set()
     # Extract common paragraphs and table cells without making hidden, deleted, equation,
     # field-code, rich-script, drawing or alternative content appear as flat prose.
     containers = {W + n for n in ("body", "tbl", "tr", "tc")}
@@ -87,13 +95,14 @@ def source(path):
                                "endnoteReference", "numPr", "rPrChange", "pPrChange")}
     count = 0
 
-    def visit(el):
+    def visit(el, in_table=False):
         nonlocal omitted, count
         if el.tag in containers:
             for child in el:
-                visit(child)
+                visit(child, in_table or el.tag == W+"tbl")
         elif el.tag == W + "p":
             count += 1
+            if in_table: table_locs.add(f"body paragraph {count}")
             if any(x.tag in unsafe or x.tag.startswith(M) or x.tag.endswith("}AlternateContent") for x in el.iter()):
                 omitted += 1
                 return
@@ -109,7 +118,7 @@ def source(path):
         elif el.tag not in ignore:
             omitted += 1
     visit(body)
-    return with_headings(blocks, omitted, styles)
+    return with_headings(blocks, omitted, styles, table_locs)
 
 
 REVIEWER = re.compile(r"^(?:#{1,6}\s*)?(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：.]?\s*$", re.I)
@@ -133,6 +142,7 @@ def destination(prefix):
     targets = {("si" if re.search(r"supp|^si$|资料|补充", m.group().lower().removeprefix("revised ")) else "main")
                for m in TARGET.finditer(prefix) if m.group() != "附件"}
     sections = {v for k,v in HEADINGS.items() if re.search((r"\b"+re.escape(k)+r"\b") if k.isascii() else re.escape(k), prefix, re.I)}
+    if BIB_TARGET.search(prefix): sections.add("references")
     return (next(iter(targets)) if len(targets) == 1 else None,
             next(iter(sections)) if len(sections) == 1 else None)
 

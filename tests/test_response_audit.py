@@ -99,5 +99,30 @@ class ResponseAudit(unittest.TestCase):
         self.assertIn('no explicit', self.check(plain,new,ok=False))
 
 
+    def test_title_in_bibliography_is_located_but_not_in_promised_results(self):
+        sentence='Lined sockets suppressed rattle.'
+        reply=self.txt('reply.txt','Reviewer 1\nComment 1: Locate the result.\nResponse: We revised the Results section of the manuscript to read: “'+sentence+'”')
+        for heading in ('References','Bibliography:','## Works cited','7. Literature cited','参考文献'):
+            with self.subTest(heading=heading):
+                ms=self.txt('ms.txt','Results\nOnly rotation counts were recorded.\n'+heading+'\nFictional R1. '+sentence)
+                z=self.check(reply,ms)['items'][0]['checks'][0]
+                self.assertEqual(z['finding'],'located_no_before_copy')
+                se=z['section_evidence'];self.assertEqual(se['check'],'different_heading_check_location')
+                self.assertEqual(se['nearest_preceding_heading']['line 4'],dict(text=heading,location='line 3',recognized_section='references'))
+        ms=docx(self.tmp/'ms.docx',p('Results')+p('Only rotation counts were recorded.')+p('References')+p('Fictional R1. '+sentence))
+        z=self.check(reply,ms)['items'][0]['checks'][0]['section_evidence']
+        self.assertEqual(z['nearest_preceding_heading']['body paragraph 4']['location'],'body paragraph 3')
+
+    def test_requested_reference_addition_and_real_results_are_not_misreported(self):
+        sentence='Lined sockets suppressed rattle.'
+        reply=lambda sec:self.txt('reply.txt','Reviewer 1\nComment 1: Locate the edit.\nResponse: We revised the '+sec+' section of the manuscript to read: “'+sentence+'”')
+        ms=self.txt('ms.txt','Results\nOnly rotation counts were recorded.\nReferences\nFictional R1. '+sentence)
+        z=self.check(reply('References'),ms)['items'][0]['checks'][0]['section_evidence']
+        self.assertEqual((z['named_in_reply'],z['check']),('references','matching_heading'))
+        ms=self.txt('ms.txt','References\nFictional R1. An unrelated title.\nResults\nReferences to the rig are recorded separately.\n'+sentence)
+        self.assertEqual(self.check(reply('Results'),ms)['items'][0]['checks'][0]['section_evidence']['check'],'matching_heading')
+        ms=docx(self.tmp/'table.docx',p('Results')+'<w:tbl><w:tr><w:tc>'+p('References')+'</w:tc></w:tr></w:tbl>'+p(sentence))
+        self.assertEqual(self.check(reply('Results'),ms)['items'][0]['checks'][0]['section_evidence']['check'],'matching_heading')
+
 if __name__ == '__main__':
     unittest.main()
