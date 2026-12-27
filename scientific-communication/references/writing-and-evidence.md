@@ -33,4 +33,8 @@ With an explicit before/after claim record, compare claims by stable identity, n
 
 ## Journal policy
 
+Match the requested journal by full title, established alias or ISSN, then check article type and submission stage. A catalog hit on one word of a longer title is not a match. If a profile is absent, different or stale, consult the exact journal’s official instructions for only the requested parts. Keep author-supplied preferences separate from publisher requirements. If the rule or its applicability cannot be established, say what remains unknown; do not borrow a related journal’s rule.
+
+For a handoff, pass the target, type, stage and selected parts; for each rule include its part, requirement or recommendation, actual source section/URL and date checked. Distinguish the access date from a stated effective date. Name unresolved and unexamined parts. This is a brief for the editor, not permission to apply a whole Word profile. For a simple edit, return the passage rather than a new checklist.
+
 Different publishers distinguish language aid, data visualization, generated art, research image manipulation and methodological AI use. Verify the current policy of the target journal directly; describe the actual AI participation and follow required disclosure. Editable OOXML, coherent styling or changing colors does not establish compliance. Never alter underlying experimental images or data to make a paper more persuasive. Keep uncertainty and evidence authentic.
