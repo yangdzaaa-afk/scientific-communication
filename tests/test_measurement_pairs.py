@@ -68,6 +68,30 @@ class Pairs(unittest.TestCase):
         v=self.go('The region in Figure 2b is a 90% prediction interval for a future core.',
         'Figure 2. (a) Response. (b) Bands are 95% confidence intervals for the mean width.', '--band','Figure 2b')
         self.assertEqual([d['field'] for d in v['differences']],['kind','level','estimand'])
+    def test_parenthesized_mean_spread_reads_kind_and_written_multiplier(self):
+        args=('--band','Figure 4a')
+        one='Figure 4a shows diameter (mean ± SD).'
+        def key(display):return f'Figure 4. (a) Diameter ({display}). (b) Other panel (mean ± SEM).'
+        v=self.go(one,key('mean ± SEM'),*args,word=True)
+        self.assertEqual(v['differences'],[{'field':'kind','left':'SD','right':'SEM'}])
+        for matched in ('mean ± SD','mean ± 1.0 × SD','mean ± sample standard deviation'):
+            self.assertEqual(self.go(one,key(matched),*args)['status'],'selected_descriptions_match')
+        scale=self.go(one,key('mean ± 2 SD'),*args)
+        self.assertEqual(scale['status'],'interval_descriptions_differ')
+        self.assertEqual(scale['differences'],[{'field':'spread_multiplier','left':'1','right':'2'}])
+        self.assertEqual(self.go('Figure 4a shows SD.',key('mean ± 2 SD'),*args)['status'],'interval_detail_not_stated')
+        self.assertEqual(self.go(one,'Figure 4a: 95% CI for the mean diameter.',*args)['status'],'interval_descriptions_differ')
+
+    def test_mean_spread_does_not_certify_unsupported_or_negated_formula(self):
+        good='Figure 4a shows (mean ± SD).'
+        for txt in ['Figure 4a does not show (mean ± SD).','Figure 4a shows (mean ± SD) / 2.',
+                    'Figure 4a shows (mean ± 2 SD divided by n).','Figure 4a shows (mean ± 0 SD).',
+                    'Figure 4a shows (mean ± -2 SD).','Figure 4a shows (mean ± 3/2 SD).',
+                    'Figure 4a shows approximately (mean ± SD).','Figure 4a–b show (mean ± SD).',
+                    'Figure 4a shows (mean ± SD) or (mean ± SEM).','Figure 4a shows 20 ± 2 mm.']:
+            with self.subTest(txt=txt):
+                self.assertFalse(self.go(good,txt,'--band','Figure 4a')['compared'])
+
     def test_no_main_supplement_collision(self):
         v=self.go('Figure 2b: 95% confidence interval.','Figure S2b: 95% confidence interval.','--band','Figure 2b')
         self.assertEqual(v['status'],'selection_not_found')

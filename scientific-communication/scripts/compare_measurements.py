@@ -117,6 +117,8 @@ def contrast_scope(q,sub,unit,token,selectors):
         located=[a for a in located if a[flag]][:1]+[a for a in located if not a[flag]][:3]
     return located or [{'quote':q,'selected_phrases':[],flag:False}]
 
+# Literal parenthetical display key, not a general parser of errors or confidence limits.
+MEAN_SPREAD=re.compile(r'[(（]\s*mean\s*±\s*(?:(?P<factor>[0-9]+(?:\.[0-9]+)?)\s*(?:×\s*)?)?(?P<sample>sample\s*)?$',re.I)
 def intervals(q):
     found=[]; bare_parentheticals={}
     for k,pat in TYPES.items():
@@ -130,7 +132,22 @@ def intervals(q):
             pre=q[:m.start()].rstrip();lv=re.search(r'(?<![\d.−+-])(\d+(?:\.\d+)?)\s*%\s*$',pre)
             est=re.match(r'\s+(?:for|of)\s+(?:the |a |an )?(.+?)[.。;；]?$',q[m.end()+(annotation.end() if annotation and ABBR[annotation[1]]==k else 0):],re.I)
             bad=bound(pre,q) or bool(lv and (bound(pre[:lv.start()],q) or Decimal(lv[1])>100))
-            found.append(dict(token=m[0],kind=k,level=lv[1] if lv else None,estimand=est[1] if est else None,unclear=bad))
+            width=None
+            display=MEAN_SPREAD.search(pre) if k in ('SD','SEM') else None
+            if display:
+                tail=q[m.end():]
+                # A complete literal label may resolve ±; never drop negation, a
+                # qualification on the formula, a trailing operation, or an unclear scope.
+                close=re.match(r'\s*[)）](?=\s*(?:[.,;:。；，]|$))',tail)
+                if close and (not display['sample'] or k=='SD'):
+                    width=display['factor'] or '1'
+                    bad=bound(pre[:display.start()],q) or Decimal(width)<=0
+                else:bad=True
+            elif k in ('SD','SEM') and re.search(r'[(（]\s*mean\s*±[^()（）;；]*$',pre,re.I):
+                bad=True  # Unsupported multiplier/expression is not a one-unit spread.
+            row=dict(token=m[0],kind=k,level=lv[1] if lv else None,estimand=est[1] if est else None,unclear=bad)
+            if width is not None:row['spread_multiplier']=width
+            found.append(row)
     return found
 def evidence(p,mode,sub,unit,cond,at,target):
     sha,rows=source(p);hits=[];other=[];omitted=[];matched=unselected=0
@@ -260,8 +277,9 @@ def analyze(a):
             return done('scope_across_contrast','The selected condition or locator and the '+('count' if mode=='cohort' else 'metric/value')+' could not be bound to the same explicit contrast arm. Check which population or condition the source actually describes; do not compare the numbers yet.')
     r['compared']=True
     if mode=='band':
-        for f in ('kind','level','estimand'):
-            x,y=l[f],h[f];same=Decimal(x)==Decimal(y) if f=='level' and x is not None and y is not None else x==y
+        for f in ('kind','level','estimand','spread_multiplier'):
+            x,y=l.get(f),h.get(f)
+            same=Decimal(x)==Decimal(y) if f in ('level','spread_multiplier') and x is not None and y is not None else x==y
             if not same:r['differences'].append(dict(field=f,left=x,right=y))
         if r['differences'] and all(d['left'] is None or d['right'] is None for d in r['differences']):
             return done('interval_detail_not_stated','One description omits a field stated in the other. Do not call that a conflicting interval.')
