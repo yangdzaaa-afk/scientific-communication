@@ -103,6 +103,37 @@ class ContractTest(unittest.TestCase):
         self.assertIn('unsupported_evidence',{x['code'] for x in c.report(d)['issues']})
         self.assertEqual(c.report(d)['status'],'review_required')
 
+    def test_mixed_source_status_keeps_unknown_link_visible(self):
+        d = make()
+        d["sources"].append(dict(id="method", location="pairing and interval protocol, not supplied", status="unknown"))
+        claim = d["claims"][0]
+        claim["evidence_ids"].append("method")
+        for strength in ("observed", "derived", "inferred"):
+            claim["strength"] = strength
+            r = c.report(d)
+            self.assertEqual(r["status"], "review_required")
+            self.assertEqual([(i["code"], i["field"]) for i in r["issues"]],
+                             [("unknown_linked_source", "claims/g/evidence_ids")])
+            self.assertIn("method", r["issues"][0]["detail"])
+            same = c.compare(d, copy.deepcopy(d))
+            self.assertEqual((same["status"], same["changes"]), ("review_required", []))
+        d["sources"][0]["status"] = "provided"
+        self.assertEqual({i["code"] for i in c.report(d)["issues"]},
+                         {"source_not_independently_verified", "unknown_linked_source"})
+
+    def test_mixed_evidence_warning_is_scoped_to_stated_links_and_strength(self):
+        d = make()
+        d["sources"].append(dict(id="optional", location="other report", status="unknown"))
+        self.assertEqual(c.report(d)["issues"], [])
+        for strength in ("hypothesis", "unknown"):
+            d["claims"][0].update(strength=strength, evidence_ids=["optional", "S1"])
+            self.assertEqual(c.report(d)["issues"], [])
+        d["claims"][0].update(strength="observed", evidence_ids=["optional"])
+        self.assertEqual([i["code"] for i in c.report(d)["issues"]], ["unsupported_evidence"])
+        d["sources"][1]["status"] = "verified"
+        d["claims"][0]["evidence_ids"] = ["optional", "S1"]
+        self.assertEqual(c.report(d)["issues"], [])
+
     def test_unit_alone_and_missing_condition(self):
         d=make();d['claims'][0].update(metric='%',conditions={})
         self.assertEqual(c.report(d)['status'],'invalid_record')

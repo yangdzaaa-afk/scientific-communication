@@ -141,8 +141,12 @@ def issues_for(doc: Any) -> list[dict[str, str]]:
         if number_token(val.get("value")) is not None and not nonblank(val.get("unit")):
             add("missing_unit", pos, "A numeric value requires a unit or explicit dimensionless label.")
         ev = links(f"{pos}/evidence_ids", val.get("evidence_ids"), src, empty_ok=val.get("strength") == "unknown")
-        if val.get("strength") in ("observed", "derived", "inferred") and not any(src.get(x, {}).get("status") in {"verified", "provided"} for x in ev):
-            add("unsupported_evidence", pos, "No supplied or verified source for this stated claim; do not treat as established.", "warning")
+        if val.get("strength") in ("observed", "derived", "inferred"):
+            if not any(src.get(x, {}).get("status") in {"verified", "provided"} for x in ev):
+                add("unsupported_evidence", pos, "No supplied or verified source for this stated claim; do not treat as established.", "warning")
+            elif unknown := [x for x in ev if src.get(x, {}).get("status") == "unknown"]:
+                add("unknown_linked_source", f"{pos}/evidence_ids",
+                    f"Linked source status is unknown for {unknown!r}; check which part of the claim the available sources support.", "warning")
         if any(src.get(x, {}).get("status") == "provided" for x in ev):
             add("source_not_independently_verified", pos, "A provided source is not an independent verification.", "warning")
     primary = set()
