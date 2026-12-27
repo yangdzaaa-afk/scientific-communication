@@ -80,49 +80,72 @@ def figure_binding(raw, panel_id, caption_id):
             "caption_text": caption.text}
 
 
-def worksheet_binding(raw, measurement, fields, target, links):
+def worksheet_reader(raw, only=None):
+    """Index the snapshot once; single-item checks retain only their requested row."""
     rows = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     header = next(rows, [])
     require(len(header) == len(set(header)) and all(map(string, header)) and
-            {"worksheet_id", "measurement_id", *links, *fields} <= set(header), "Missing, blank or duplicate worksheet header.")
-    matches = []
+            {"worksheet_id", "measurement_id"} <= set(header), "Missing, blank or duplicate worksheet header.")
+    index = {}
+    key = header.index("measurement_id")
     for values in rows:
         if not values:
             continue
         require(len(values) == len(header), f"Malformed worksheet row ending on line {rows.line_num}.")
-        row = dict(zip(header, values))
-        if row["measurement_id"] == measurement:
-            matches.append(row)
-    require(len(matches) == 1, f"Worksheet row {measurement!r}: expected one binding, found {len(matches)}.")
-    row = matches[0]
-    require(string(row["worksheet_id"]) and all(row[k] == target[k] for k in links),
-            "Worksheet row does not bind to the selected object.")
-    require(all(string(row[k]) for k in fields), "Selected worksheet value is blank.")
-    return {"worksheet_id": row["worksheet_id"], "measurement_id": measurement,
-            "cells": {k: row[k] for k in fields}}
+        ident = values[key]
+        if only is None or only == ident:
+            index[ident] = None if ident in index else values  # duplicates never become a binding
+
+    def bind(measurement, fields, target, links):
+        require(set(links).union(fields) <= set(header), "Missing worksheet binding or selected field.")
+        require(index.get(measurement) is not None, f"Missing or ambiguous worksheet row {measurement!r}.")
+        row = dict(zip(header, index[measurement]))
+        require(string(row["worksheet_id"]) and all(row[k] == target[k] for k in links),
+                "Worksheet row does not bind to the selected object.")
+        require(all(string(row[k]) for k in fields), "Selected worksheet value is blank.")
+        return {"worksheet_id": row["worksheet_id"], "measurement_id": measurement,
+                "cells": {k: row[k] for k in fields}}
+    return bind
 
 
-def observe(args, fmt, selectors, measurement, fields):
-    # Digest the same bytes that are parsed, not another read of the path.
+def read_artifact(role, path, only=None, limit=None):
+    # Hash and parse the exact bytes of the same read.
+    if role == "manuscript":
+        from word_bookmark import LIMIT, word_reader
+        limit = LIMIT
+    if limit is None:
+        raw = path.read_bytes()
+    else:
+        require(path.is_file() and path.stat().st_size <= limit, f"Need a regular {role} <=16 MiB.")
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+        require(len(raw) <= limit, f"{role} exceeds the 16 MiB limit.")
+    if role == "manuscript":
+        reader = word_reader(raw)
+    elif role == "worksheet":
+        reader = worksheet_reader(raw, only)
+    else:
+        reader = lambda panel, caption: figure_binding(raw, panel, caption)
+    return reader, digest(raw)
+
+
+def observe(args, fmt, selectors, measurement, fields, read=read_artifact):
     role, _, _, links = SPECS[fmt]
     path = getattr(args, role)
     require(path is not None, f"Proposal requires --{role}.")
+    reader, rev = read(role, path)
     if fmt == WORD:
-        from word_bookmark import LIMIT, word_binding
-        require(path.is_file() and path.stat().st_size <= LIMIT, "Need a regular DOCX <=16 MiB.")
-        raw = path.read_bytes()
-        target = word_binding(raw, selectors["bookmark"])
+        target = reader(selectors["bookmark"])
     else:
-        raw = path.read_bytes()
-        target = figure_binding(raw, selectors["panel_id"], selectors["caption_id"])
-    revision = {role: digest(raw)}
+        target = reader(selectors["panel_id"], selectors["caption_id"])
+    revision = {role: rev}
     bound = {"target": target}
     require((args.worksheet is not None) == (measurement is not None),
             "Supply exactly the worksheet dependency named by this proposal.")
     if measurement is not None:
-        sheet = args.worksheet.read_bytes()
-        bound["evidence"] = worksheet_binding(sheet, measurement, fields, target, links)
-        revision["worksheet"] = digest(sheet)
+        rows, rev = read("worksheet", args.worksheet, measurement)
+        bound["evidence"] = rows(measurement, fields, target, links)
+        revision["worksheet"] = rev
     return bound, revision
 
 
@@ -177,8 +200,8 @@ def read_proposal(path):
     return doc["proposal_id"], p
 
 
-def check(args):
-    ident, proposal = read_proposal(args.proposal)
+def check(args, saved=None, read=read_artifact):
+    ident, proposal = saved if saved is not None else read_proposal(args.proposal)
     fmt = proposal["format"]
     _, text_key, id_keys, _ = SPECS[fmt]
     if args.operation == "decide":
@@ -199,7 +222,7 @@ def check(args):
               "scope": scope, "base_sha256": proposal["base_sha256"], "selection": selection}
     try:
         actual, revision = observe(args, fmt, target, evidence["measurement_id"] if evidence else None,
-                                   sorted(evidence["cells"]) if evidence else [])
+                                   sorted(evidence["cells"]) if evidence else [], read)
     except READ_ERRORS as exc:
         return dict(result, status="needs_review", detail=str(exc))
     result["checked_sha256"] = revision
@@ -227,6 +250,76 @@ def check(args):
                                                          "after": proposal["replacement"]})
 
 
+class BatchItem(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        items = getattr(namespace, self.dest, None) or []
+        items.append((option_string[2:], *values))
+        setattr(namespace, self.dest, items)
+
+
+def batch(args):
+    from collections import Counter, defaultdict
+    require(args.items, "Name at least one --recheck or --verify-text proposal/decision pair.")
+    require(len(args.items) <= 100, "Batch limit: 100 individual checks per invocation.")
+    snapshots = {}
+    errors = {}
+
+    def read(role, path, only=None):
+        # One path per role, one immutable parse per invocation. Never memoize a verdict.
+        key = role, path
+        if key in errors:
+            raise ValueError(errors[key])
+        if key not in snapshots:
+            try:
+                snapshots[key] = read_artifact(role, path, limit=16 * 1024 * 1024)  # whole sheet
+            except READ_ERRORS as exc:
+                errors[key] = str(exc)
+                raise
+        return snapshots[key]
+
+    results = []
+    decisions = defaultdict(list)
+    accepted = defaultdict(list)
+    for i, (op, prop, dec) in enumerate(args.items, 1):
+        try:
+            saved = read_proposal(prop)
+            require(saved[1]["format"] == WORD, "This batch accepts manuscript proposals only.")
+            item = argparse.Namespace(operation=op, proposal=prop, decision=dec, manuscript=args.manuscript,
+                                      worksheet=args.worksheet if "evidence" in saved[1]["bound"] else None)
+            out = check(item, saved, read)
+            decisions[out["proposal_id"]].append((i, out))
+            if out["disposition"] == "accept":
+                t = out["selection"]
+                accepted[t["document_id"], t["paragraph_id"]].append((i, out))
+        except READ_ERRORS + (TypeError, KeyError) as exc:
+            out = {"status": "invalid_input", "operation": op, "detail": str(exc)}
+        results.append({"item": i, "proposal_file": str(prop), "decision_file": str(dec), "result": out})
+
+    def hold(row, code, group):
+        row.setdefault("individual_status", row["status"])
+        row.pop("preview", None)
+        row.pop("readback", None)
+        row["status"] = "needs_review"
+        row.setdefault("batch_conflicts", []).append({"code": code, "items": [i for i, _ in group]})
+
+    for group in decisions.values():
+        if len({r["disposition"] for _, r in group}) > 1:
+            for _, row in group:
+                hold(row, "conflicting_dispositions", group)
+    for group in accepted.values():
+        if len({r["proposal_id"] for _, r in group}) > 1:
+            # Even identical wording under a weaker evidence scope cannot silently supersede
+            # a different, stale accepted proposal. Observational checks are not applications.
+            for _, row in group:
+                if row.get("individual_status", row["status"]) == "fresh_preview":
+                    hold(row, "competing_accepted_proposals", group)
+    counts = Counter(row["result"]["status"] for row in results)
+    attention = [row["item"] for row in results if row["result"]["status"] in {"invalid_input", "needs_review"}]
+    return {"status": "items_need_attention" if attention else "items_reported",
+            "counts": dict(counts), "attention_items": attention, "items": results,
+            "scope": "Per-item checks on the file revisions read in this invocation; no batch approval or edits."}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="operation", required=True)
@@ -250,13 +343,19 @@ def main():
         kind.add_argument("--figure", type=Path, help="SVG figure.")
         kind.add_argument("--manuscript", type=Path, help="DOCX with a stable whole-paragraph bookmark.")
         cmd.add_argument("--worksheet", type=Path, help="Bound CSV (required for SVG, optional for DOCX).")
+    many = sub.add_parser("batch", help="Check multiple individual manuscript decisions against the same current files.")
+    many.add_argument("--manuscript", required=True, type=Path)
+    many.add_argument("--worksheet", type=Path, help="Current CSV for evidence-bound items only.")
+    for flag in ("--recheck", "--verify-text"):
+        many.add_argument(flag, action=BatchItem, nargs=2, dest="items", type=Path, metavar=("PROPOSAL", "DECISION"),
+                          help="One explicit proposal/decision pair; repeat in intended display order.")
     args = parser.parse_args()
     try:
-        result = propose(args) if args.operation == "propose" else check(args)
+        result = batch(args) if args.operation == "batch" else propose(args) if args.operation == "propose" else check(args)
     except READ_ERRORS + (TypeError, KeyError) as exc:
         result = {"status": "invalid_input", "detail": str(exc)}
     print(json.dumps(result, indent=2, ensure_ascii=True))
-    return 2 if result.get("status") in {"invalid_input", "needs_review"} else 0
+    return 2 if result.get("status") in {"invalid_input", "needs_review", "items_need_attention"} else 0
 
 
 if __name__ == "__main__":

@@ -24,4 +24,19 @@ For **wording only**, omit `--worksheet`, `--row` and all `--field` options thro
 
 Unrelated copy or a moved paragraph with the same bound IDs, original text, style ID and selected cells can produce a fresh preview on the new file hash; it is **not an edit**. Unchanged deferred/declined choices need no repeat prompt. A changed printed number in the bound text, changed paragraph/document identity, changed selected cell, duplicate binding or unsupported native structure requires review, not automatic reapplication. The separate `verify-text` readback checks the actual replacement on those specific bytes, not who made the edit.
 
+## Several decisions on one current manuscript
+
+For multiple existing decisions, submit each exact proposal/decision pair once, in the order you want to review it. No new ledger or batch-level approval is needed:
+
+```sh
+python "$tool" batch --manuscript revised.docx --worksheet current.csv \
+  --recheck timing-proposal.json timing-decision.json \
+  --verify-text separately-edited-proposal.json separately-edited-decision.json \
+  --recheck deferred-proposal.json deferred-decision.json
+```
+
+`--recheck` prepares a preview or preserves a quiet disposition; `--verify-text` checks for an accepted replacement already present. The operation is explicit per pair. Read `attention_items` first: a missing decision, changed dependency or ambiguous bookmark does not suppress independent valid checks. Quiet items do not request another decision. Counts are **input checks**, not a number of approved edits. Contradictory dispositions for one exact proposal are held; when different accepted proposals target the same paragraph, no competing preview is offered, even if a less constrained proposal has the same wording. Inspect `batch_conflicts` and its item numbers, then select the intended proposal. Exit 2 means at least one listed check needs attention (or the command itself is invalid).
+
+One batch supports one current DOCX, optionally one current CSV (each ≤16 MiB) and at most 100 pairs. The worksheet is used only for items that originally required it; use separate invocations for different file pairs. The command reads and parses each needed artifact once per invocation; target, scope and disposition checks remain individual. Each successful observation identifies the exact bytes it examined. This is not a lock or atomic snapshot across files. Do not edit inputs during the check; rerun after saving a newer revision. Nothing is cached across calls, written back, or automatically applied.
+
 **Boundaries.** This reads native XML text, not a Word screenshot or field engine. It refuses a partial-range bookmark; fields (including a preceding open field); direct rich text, links or tracked changes; direct numbering and recognized style-derived numbering; tables, content controls, text boxes and non-body stories as targets. The allowed paragraph properties are intentionally narrow: no properties, or a paragraph style. No inference of list/SEQ values, REF behavior, surrounding narrative meaning, calculated values, appearance or scientific validity. An editor may regenerate an ID or split/reformat the bookmark so it no longer qualifies; inspect that revision rather than recovering by text search. Deliberately cloning/reusing the document ID, paragraph ID, bookmark and all checked contents is indistinguishable within this scope.

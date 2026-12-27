@@ -65,11 +65,10 @@ def preceding_ranges(body, target):
     require(not fields and not open_ranges, "Selected paragraph lies inside a field or another marked range.")
 
 
-def style_numbering(z, rels, style_id):
+def style_numbering(styles, numbering, style_id):
     # Inspect the selected paragraph style and its ancestors, not unrelated style changes.
     used = set()
-    if relationship(rels, OFFICE + "styles", "styles.xml", optional=True):
-        styles = xml_part(z, "word/styles.xml")
+    if styles is not None:
         require(styles.tag == W + "styles", "Unrecognized Word styles.")
         defaults = styles.find(W + "docDefaults")
         forbidden = {W + key for key in ("numPr", "pPrChange", "rPrChange", "vanish", "webHidden")}
@@ -92,9 +91,8 @@ def style_numbering(z, rels, style_id):
             require(len(parents) <= 1, "Ambiguous style ancestry.")
             style_id = parents[0].get(W + "val") if parents else None
     else:
-        require(not style_id and "word/styles.xml" not in z.namelist(), "Unresolved paragraph style binding.")
-    if relationship(rels, OFFICE + "numbering", "numbering.xml", optional=True):
-        numbering = xml_part(z, "word/numbering.xml")
+        require(not style_id, "Unresolved paragraph style binding.")
+    if numbering is not None:
         require(numbering.tag == W + "numbering" and not any(
             n.get(W + "val") in used for n in numbering.iter(W + "pStyle")),
             "The selected paragraph style is bound to automatic numbering.")
@@ -151,7 +149,8 @@ def native_target(doc, body, bookmark):
     return {"bookmark": bookmark, "paragraph_id": pid, "paragraph_style": style_id, "paragraph_text": text}
 
 
-def word_binding(raw, bookmark):
+def word_reader(raw):
+    """Parse one immutable package snapshot; recheck each individual binding on it."""
     require(len(raw) <= LIMIT, "DOCX exceeds the 16 MiB package limit.")
     with ZipFile(io.BytesIO(raw)) as z:
         rels = xml_part(z, "_rels/.rels")
@@ -169,6 +168,15 @@ def word_binding(raw, bookmark):
         docid = ids[0].get(W14 + "val", "").upper() if len(ids) == 1 else ""
         require(settings.tag == W + "settings" and re.fullmatch(r"[0-9A-F]{8}", docid)
                 and 0 < int(docid, 16) < 0x80000000, "Need a unique valid native w14:docId in settings.")
-        target = native_target(*word_body(xml_part(z, "word/document.xml")), bookmark)
-        style_numbering(z, rels, target["paragraph_style"])
+        doc, body = word_body(xml_part(z, "word/document.xml"))
+        has_styles = relationship(rels, OFFICE + "styles", "styles.xml", optional=True)
+        require(has_styles or "word/styles.xml" not in z.namelist(), "Unresolved paragraph style binding.")
+        styles = xml_part(z, "word/styles.xml") if has_styles else None
+        numbering = (xml_part(z, "word/numbering.xml") if
+                     relationship(rels, OFFICE + "numbering", "numbering.xml", optional=True) else None)
+
+    def bind(bookmark):
+        target = native_target(doc, body, bookmark)
+        style_numbering(styles, numbering, target["paragraph_style"])
         return {"document_id": docid, **target}
+    return bind
