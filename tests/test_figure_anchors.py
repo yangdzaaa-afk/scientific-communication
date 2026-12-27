@@ -174,3 +174,37 @@ class AnchorsTest(unittest.TestCase):
         r=self.call("--main",a,code=2)
         self.assertFalse(r["linked_mentions"])
         self.assertEqual([i["code"] for i in r["findings"]],["other_or_external_namespace","no_checkable_mentions"])
+
+    def test_explicit_same_namespace_lists_find_missing_member(self):
+        a=self.file("m.txt","See Figs. S2, S4 and S6.\nTable 6. Main only.")
+        b=self.file("s.txt","Figure S2. First.\nFigure S4. Second.")
+        r=self.call("--main",a,"--si",b,code=2)
+        self.assertEqual([x["label"] for x in r["linked_mentions"]],["Figure S2","Figure S4"])
+        self.assertEqual([(x["code"],x["label"]) for x in r["findings"]],[("no_declaration_in_supplied_text","Figure S6")])
+        self.assertEqual(r["findings"][0]["via_list"],"Figs. S2, S4 and S6")
+        self.assertEqual(r["findings"][0]["other_labels_same_number"],["Table 6"])
+        self.file(b,"Figure S2. First.\nFigure S4. Second.\nFigure S6. Third.")
+        self.assertEqual(len(self.call("--main",a,"--si",b)["linked_mentions"]),3)
+
+    def test_english_oxford_and_chinese_same_namespace(self):
+        a=self.file("m.txt","Compare Tables 2, 4, and 6.\n见图2、4和6。\nSee Supplementary Figures 2, 4, 6.")
+        b=self.file("s.txt","附图2：A。\n附图4：B。\n附图6：C。")
+        c=self.file("cap.txt","Table 2: A.\nTable 4: B.\nTable 6: C.\nFigure 2. A.\nFigure 4. B.\nFigure 6. C.")
+        r=self.call("--main",a,"--si",b,"--captions",c)
+        self.assertEqual([v["label"] for v in r["linked_mentions"]],
+            ["Table 2","Table 4","Table 6","Figure 2","Figure 4","Figure 6","Figure S2","Figure S4","Figure S6"])
+
+    def test_unsafe_lists_still_do_not_bind_partial_members(self):
+        a=self.file("m.txt","See Figs. S2, 4 and S6.\nSee Figs. 2a, 4 and 6.\nSee Figs. 2, 4.5 and 6.\nSee Figs. 2, 4 and 6 of Ref. 1.\nSee Figs. 2, 4 and 6–8.\nSee Figs. 2, 4 and 6 samples.\nSee Figs. 2, 2 and 4.\nFigures 2 and 4: Shared display group.\nSee Fig. 2, 4 and 6.")
+        b=self.file("cap.txt","Figure 2. A.\nFigure 4. B.\nFigure 6. C.\nFigure S2. S.\nFigure S6. S.")
+        r=self.call("--main",a,"--captions",b,code=2)
+        self.assertFalse(r["linked_mentions"])
+        self.assertEqual([x["code"] for x in r["findings"]],
+            ["group_or_compound_label"]*3+["other_or_external_namespace"]+["group_or_compound_label"]*5+["no_checkable_mentions"])
+
+    def test_unqualified_si_list_needs_explicit_main_namespace(self):
+        a=self.file("m.txt","Figure 2. A.\nFigure 4. B.")
+        b=self.file("s.txt","See Figures 2 and 4.\nSee main-text Figures 2 and 4.")
+        r=self.call("--main",a,"--si",b,code=2)
+        self.assertEqual([x["code"] for x in r["findings"]],["unqualified_number_in_si"])
+        self.assertEqual([v["location"] for v in r["linked_mentions"]],["line 2","line 2"])

@@ -26,6 +26,12 @@ MAIN_AFTER = re.compile(r"^\s*(?:(?:in|of)\s+(?:the\s+)?main[- ](?:text|article|
 MAIN_CONTEXT = re.compile(r"\b(?:in|of)\s+the main[- ](?:text|article|paper|manuscript)\s*$", re.I)
 CONTRAST = re.compile(r"\b(?:not|unlike|rather|whereas|versus|compared|reported|discussed|value taken|compare[ds]?)\b|但|而非|不同于", re.I)
 POSITIONAL = re.compile(r"\b(?:the\s+)?(?:preceding|previous|following|adjacent)\s+(?:figure|panel|table)\b|(?:上|下)(?:一幅图|一面板|一个面板|图所示)", re.I)
+# A short explicit list is one callout with several independent labels. Unlike
+# a panel list or an ambiguous hyphen, no unstated number may be invented.
+LIST_SEP = re.compile(r"^\s*(?P<separator>[,，、]\s*(?:(?:and\b|和|与|及)\s*)?|(?:and\b|和|与|及)\s+|[和与及])\s*", re.I)
+LIST_ID = re.compile(r"(?P<s>S\s*)?(?P<n>[1-9][0-9]{0,5})(?![A-Za-z0-9_]|[.．][0-9]|\s*[（(]\s*[A-Za-z]\s*[)）])", re.I)
+LIST_QUANTITY_TAIL = re.compile(r"^\s+(?:samples?|specimens?|replicates?|times?|hours?|minutes?|seconds?|days?|[muµμ]m|nm|mV|V|mA|Hz|kHz|mol|mm|cm|mg|kg|ppm|percent)\b|^\s*%",re.I)
+
 MAX_RANGE = 32
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 LIMIT = 16 * 1024 * 1024
@@ -89,6 +95,52 @@ def text_rows(path, data):
 
 def display(key):
     return f"{key[0]} {key[1]}{key[2]}"
+
+
+
+def explicit_list(after, first, marker, plural):
+    """Bind only a same-namespace list of explicit whole parent labels.
+
+    None means this is not a recognised list start. An issue result prevents
+    partial resolution of a mixed, decimal, panel or truncated list.
+    """
+    first_sep=LIST_SEP.match(after)
+    chinese=marker["kind"] in {"图","表"}
+    if not first_sep or not (plural or chinese and "、" in first_sep["separator"]):
+        return None
+    # A comma before prose ('Figures 3, although ...') is not a list.
+    first_tail=after[first_sep.end():]
+    if not re.match(r"(?:S\s*)?\d",first_tail,re.I):
+        return None
+    issue={"issue":True}
+    family="S" if marker["supp"] or first["s"] else ""
+    if first["panel"]:return issue
+    items=[first["n"]];offset=0;conjunction=False
+    while (sep:=LIST_SEP.match(after[offset:])):
+        remaining=after[offset+sep.end():]
+        num=LIST_ID.match(remaining)
+        if not num:
+            # A following typed, separately numbered object remains a separate
+            # mention. A digit-like or panel-looking member is not ignored.
+            if re.match(r"(?:S\s*)?\d|\(?[A-Za-z]\)?(?:[ ,，、。.;；]|$)",remaining,re.I):
+                return issue
+            break
+        next_family="S" if marker["supp"] or num["s"] else ""
+        if conjunction or next_family!=family or num["n"] in items or len(items)>=MAX_RANGE:
+            return issue
+        items.append(num["n"])
+        offset+=sep.end()+num.end()
+        conjunction=bool(re.search(r"and|和|与|及",sep["separator"],re.I))
+    if len(items)<2:return issue
+    rest=after[offset:]
+    if MORE.match(rest) or RANGE_END.match(rest) or EXPLICIT_END.match(rest) or LIST_QUANTITY_TAIL.match(rest):
+        return issue
+    if rest.lstrip().startswith(("(", "（")):return issue
+    # English two-object comma lists without a conjunction are easy to confuse
+    # with a following quantity. Require 'and' or a complete list delimiter.
+    if not chinese and len(items)==2 and not conjunction and rest.strip() and not re.match(r"^\s*[.;。；!?！？]",rest):
+        return issue
+    return {"numbers":items,"end":offset,"rest":rest}
 
 
 def inventory(pairs, *, read_input=None):
@@ -186,6 +238,27 @@ def inventory(pairs, *, read_input=None):
                     for j in range(lo, hi+1):
                         member=(k,family,str(j))
                         mentions.append((member,{**hit,"label":display(member),"via_range":line[m.start():end+interval.end()]}))
+                    continue
+                listed=explicit_list(after,num,m,plural)
+                if listed:
+                    if listed.get("issue"):
+                        findings.append({**hit,"code":"group_or_compound_label"})
+                        continue
+                    rest=listed["rest"]
+                    if EXTERNAL_AFTER.match(rest):
+                        findings.append({**hit,"code":"other_or_external_namespace"})
+                        continue
+                    if role=="si" and not family and not (main_here or MAIN_AFTER.match(rest)):
+                        findings.append({**hit,"code":"unqualified_number_in_si"})
+                        continue
+                    # A bare group heading can declare panels or a shared caption,
+                    # neither of which is a proven parent reference.
+                    if not before.strip() and (not rest.strip() or re.match(r"^\s*(?:[:：。]|[.](?=\s|$)|[–—](?=\s|$))",rest)):
+                        findings.append({**hit,"code":"group_or_compound_label"})
+                        continue
+                    for n in listed["numbers"]:
+                        member=(k,family,n)
+                        mentions.append((member,{**hit,"label":display(member),"via_list":line[m.start():end+listed["end"]]}))
                     continue
                 if MORE.match(after) or re.match(r"^\s*\(\s*[a-z]\s*[-–—,]", after, re.I) or plural:
                     findings.append({**hit,"code":"group_or_compound_label"})
