@@ -168,6 +168,13 @@ def run(args):
                         svg, locations, limits = keys.written_svg_legend(args.legend_svg)
                         layers.append(("written_legend",args.legend_svg,svg,locations)); c["files"].append(str(args.legend_svg))
                         if limits: c["state"]="partial"; c["limits"].extend(limits)
+                        mismatch=keys.cross_layer_identity(source,caption,svg)
+                        if mismatch:
+                            cap,leg=mismatch["caption"][0],mismatch["written_legend"][0]
+                            node=locations[leg["line"]-1]["svg_text_id"]
+                            add("inspect",mismatch["code"],mismatch["detail"],[
+                                ref(args.key_caption,f"line {cap['line']}",cap["quote"]),
+                                ref(args.legend_svg,f"SVG text {leg['line']}"+(f" #{node}" if node else ""),leg["quote"])])
                     except READ_ERRORS as e:
                         c["state"]="partial"; add("coverage","legend_unavailable",str(e),[ref(args.legend_svg)])
                 else: c["limits"].append("No written SVG legend supplied; caption comparison only.")

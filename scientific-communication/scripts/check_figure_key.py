@@ -49,7 +49,8 @@ DECL_SIGNAL = re.compile(r"\b(?:denotes?|indicates?|represents?|stands? for|corr
 
 # A numbered figure is a real identifier, not decoration. A compact panel suffix
 # on an isolated key heading applies to its following contiguous declaration rows.
-FIG_PREFIX = r"(?:Fig(?:ure)?\.?\s*|图\s*)"
+FIG_PREFIX = (r"(?:(?:(?:(?P<en_si>supplementary|supplemental|supporting(?:\s+information)?|SI)|(?P<en_main>main(?:[- ](?:text|article|paper|manuscript))?))\s+)?Fig(?:ure)?\.?\s*"
+              r"|(?:(?P<zh_si>补充(?:材料)?|附)|(?P<zh_main>主文|正文))?图\s*)")
 FIG_LEAD = re.compile(rf"^\s*{FIG_PREFIX}(?P<id>S?\d+)", re.I)
 FIG_HEAD = re.compile(rf"^\s*{FIG_PREFIX}(?P<id>S?\d+)(?:(?P<p>[a-z])|\s*[（(](?P<q>[a-z])[）)])?"
                       r"\s*(?P<sep>[:：.。—–-]|$)\s*(?P<body>.*)$", re.I)
@@ -61,8 +62,26 @@ NEXT_PANEL_PAIR = rf"[（(][a-z][）)]\s*(?:(?:the|a|an)\s+)?{KEY}\s*{VERB}"
 CLAUSE_END = re.compile(rf"[;；。!！]|(?<!\bvs)\.(?=\s|$)|\.(?=\s+{NEXT_PANEL_PAIR})|(?<=[?？])", re.I)
 DANGLING_COMPARISON = re.compile(r"\b(?:vs\.?|versus)$", re.I)
 
-def figure_numbers(text):
-    return {m["id"].upper() for line in text.splitlines() if (m:=FIG_LEAD.match(line))}
+def figure_headings(text):
+    rows=[]
+    for i,line in enumerate(text.splitlines(),1):
+        m=FIG_LEAD.match(line)  # Identity veto only; not a parsed declaration or evidence of a panel.
+        if m:
+            ident=m["id"].upper()
+            if not ident.startswith("S") and (m["en_si"] or m["zh_si"]): ident="S"+ident
+            rows.append({"line":i,"quote":line.strip(),"scope":"figure","key":"figure identity","literal":ident})
+    return rows
+
+def cross_layer_identity(source,caption,legend):
+    # If the independent source names a figure, the two existing source checks
+    # handle identity. An unnumbered key cannot arbitrate between conflicting
+    # *written figure headings* in its two deliveries. Never compare their meanings.
+    if figure_headings(source): return None
+    c,l=figure_headings(caption),figure_headings(legend)
+    ci,li=({v["literal"] for v in rows} for rows in (c,l))
+    if len(ci)==len(li)==1 and ci!=li:
+        return {"code":"scope_unresolved","caption":c[:1],"written_legend":l[:1],
+                "detail":"The caption and SVG cite different leading figure identifiers. Check the intended artifact before using the mark matches."}
 
 def declarations(text):
     result, pending = [], []
@@ -80,6 +99,10 @@ def declarations(text):
         fresh_heading = False
         if FIG_LEAD.match(line):
             h = FIG_HEAD.match(line)
+            if h and (h["en_main"] or h["zh_main"]) and h["id"].upper().startswith("S"):
+                pending.append({"line":i,"scope":"unresolved","quote":line.strip(),"reason":"explicit main figure conflicts with supplementary S label"})
+                section = None
+                continue
             if not h:
                 pending.append({"line":i,"scope":"unresolved","quote":line.strip(),"reason":"unsupported figure/panel heading"})
                 section = None
@@ -162,9 +185,10 @@ def compare(source, caption):
 
     used = set()
     # An unscoped definition in one document cannot silently stand in for selected panels in the other.
-    ids = sorted(figure_numbers(source) | figure_numbers(caption))
+    sh, ch = figure_headings(source), figure_headings(caption)
+    ids = sorted({x["literal"] for rows in (sh,ch) for x in rows})
     if len(ids)>1:
-        emit("scope_unresolved","figure","figure identity",ss,cs,figure_ids=ids)
+        emit("scope_unresolved","figure","figure identity",sh,ch,figure_ids=ids)
         si.clear(); ci.clear()  # single-figure contract: never match panels across figure numbers
     for (scope,key), expected in si.items():
         observed = ci.get((scope,key), [])
@@ -251,7 +275,8 @@ def main(argv=None):
         return raw.decode("utf-8-sig")
     try:
         source = read(args.source)
-        result = compare(source, read(args.caption))
+        caption = read(args.caption)
+        result = compare(source, caption)
         if args.legend_svg:
             legend, locations, limitations = written_svg_legend(args.legend_svg)
             visual = compare(source,legend)
@@ -262,6 +287,10 @@ def main(argv=None):
                 visual["findings"] = []
             visual["extraction"] = {"kind":"simple SVG text layer, not a rendered observation","locations":locations,"limitations":limitations}
             result["written_legend"] = visual
+            mismatch = cross_layer_identity(source,caption,legend)
+            if mismatch:
+                result["figure_identity_conflict"] = mismatch
+                result["status"] = "review_required"
             if limitations or visual["status"]!="explicit_bindings_match": result["status"]="review_required"
     except (OSError, UnicodeError, ValueError) as e:
         print(str(e), file=sys.stderr); return 2

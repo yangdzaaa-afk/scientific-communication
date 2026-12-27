@@ -46,6 +46,63 @@ class NumberedKeys(unittest.TestCase):
                 self.assertEqual([x['code'] for x in r['findings']],['scope_unresolved'])
                 self.assertEqual(r['status'],'review_required')
 
+    def test_spelled_out_supplement_is_not_the_main_figure_after_reallocation(self):
+        rows="\n(a) Open triangles denote first pass.\n(b) Filled triangles denote return pass."
+        for label in ("Supplementary Figure 2", "Supplemental Fig. 2", "Supporting Information Figure S2",
+                      "SI Fig. 2","附图2","补充材料图2"):
+            with self.subTest(label=label):
+                r=K.compare("Figure 2: Key"+rows,label+": Key"+rows)
+                self.assertEqual(r["status"],"review_required")
+                f,=r["findings"];self.assertEqual(f["figure_ids"],["2","S2"])
+                self.assertEqual(f["source"][0]["quote"],"Figure 2: Key")
+                self.assertEqual(f["caption"][0]["line"],1)
+                same=K.compare("Fig. S2: Key"+rows,label+": Key"+rows)
+                self.assertEqual(same["status"],"explicit_bindings_match")
+        for main in ("Main Figure 2","Main-text Figure 2","正文图2","主文图2"):
+            self.assertEqual(K.compare(main+". Key"+rows,"Supplementary Figure 2. Key"+rows)["status"],"review_required")
+            self.assertEqual(K.compare("Figure 2. Key"+rows,main+". Key"+rows)["status"],"explicit_bindings_match")
+        contradiction="Main-text Figure S2. Key"+rows
+        self.assertEqual(K.compare(contradiction,contradiction)["status"],"review_required")
+        # Keep the pre-existing identity veto for undelimited line-leading numbers;
+        # they are not valid declarations and must not produce local mark matches.
+        for first,second in (("Figure 2 Key","Figure 3 Key"),("Figure 2 Key","Supplementary Figure 2 Key"),
+                             ("Figure 2. Key","Figure 3 shows an unrelated readout")):
+            r=K.compare(first+rows,second+rows)
+            self.assertEqual([f["code"] for f in r["findings"]],["scope_unresolved"])
+            self.assertTrue(r["unparsed"]["caption"])
+        self.assertEqual(K.compare("Fig. S2b: Blue circles denote run X.",
+            "Supplementary Figure 2(b): Blue circles denote run X.")["status"],"explicit_bindings_match")
+        self.assertEqual(K.compare("Fig. S2b: Blue circles denote run X.",
+            "Supplementary Figure 2(b)–(c): Blue circles denote run X.")["status"],"review_required")
+
+    def test_unnumbered_author_key_cannot_hide_conflicting_caption_and_svg_id(self):
+        from xml.etree import ElementTree as ET
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);src=d/"key.txt";cap=d/"caption.txt";svg=d/"figure.svg"
+            row="(c) Blue circles denote run X."
+            src.write_text(row);cap.write_text("Figure 4. Key\n"+row)
+            def execute(head,scripts):
+                root=ET.Element("svg",xmlns="http://www.w3.org/2000/svg")
+                for id,v in (("figure-id",head),("mark",row)):ET.SubElement(root,"text",id=id).text=v
+                svg.write_bytes(ET.tostring(root,encoding="utf-8"))
+                return subprocess.run([sys.executable,str(ENTRY.parent/scripts[0]),*scripts[1:]],
+                                      text=True,capture_output=True)
+            direct=["check_figure_key.py","--source",str(src),"--caption",str(cap),"--legend-svg",str(svg)]
+            packet=["review_packet.py","--check","keys","--key-source",str(src),"--key-caption",str(cap),"--legend-svg",str(svg),"--json"]
+            for args,rc in ((direct,1),(packet,2)):
+                a=execute("Supplementary Figure 4. Key",args);self.assertEqual(a.returncode,rc,a.stdout+a.stderr)
+                payload=json.loads(a.stdout)
+                if args is direct:
+                    h=payload["figure_identity_conflict"]
+                    self.assertEqual([h[side][0]["literal"] for side in ("caption","written_legend")],["4","S4"])
+                else:
+                    f,=payload["findings"];self.assertEqual(f["code"],"scope_unresolved")
+                    self.assertEqual([v["location"] for v in f["evidence"]],["line 1","SVG text 1 #figure-id"])
+                self.assertEqual(execute("Figure 4. Key",args).returncode,0)
+                # Unnumbered excerpt and incidental prose are not figure headings.
+                self.assertEqual(execute("Marker key",args).returncode,0)
+                self.assertEqual(execute("See Supplementary Figure 4 for acquisition details",args).returncode,0)
+
     def test_no_interpretation_of_colour_names_as_synonyms(self):
         for a,b in [('amber square','orange square'),('teal diamond','cyan diamond'),('magenta hexagon','purple hexagon'),
                     ('violet star','violet dot'),('red dot','red circle')]:

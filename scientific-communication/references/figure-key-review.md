@@ -12,6 +12,8 @@ python "<skill-dir>/scripts/check_figure_key.py" --source source-excerpt.txt --c
 python "<skill-dir>/scripts/check_figure_key.py" --source source-excerpt.txt --caption delivered-caption.txt --legend-svg figure.svg
 ```
 
+A figure name is not a mark meaning. For example, “Supplementary Figure 3” and “Fig. S3” name the same supplementary figure, not main Figure 3. An unnumbered author key can still be used, but matching symbol definitions cannot reconcile a caption and written SVG label that identify different figures. Check which file or heading is current; do not renumber from the tool output alone.
+
 Read each finding's source and caption **quotes, panel scope and line number**. If `--legend-svg` is supplied, `written_legend` is a separate comparison to the **same author source**, not a circular caption-vs-caption comparison. Its text indices map to SVG text element IDs when present. If the reading needed is geometric or perceptual, look at the actual rendered figure. A text match does not establish correct mark placement, style, visible contrast, causal arrows or human understanding.
 
 - The optional checker recognizes explicit English/Chinese sentences such as “(a) Filled triangles denote the inlet; open triangles denote the outlet”, “(b) Dashed arrows represent a proposed path” and “（a）空心圆点表示进口；实心圆点表示出口”. Each line starts unscoped; a supported panel prefix applies to the rest of **that line** unless another explicitly scoped clause follows. “For all panels” is explicit figure-wide scope. Needing a human to resolve “(a–c)”, “respectively” or a multi-line section is better than silently flattening it.
