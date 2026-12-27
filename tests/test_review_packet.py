@@ -1,0 +1,128 @@
+"""CLI-only packet checks with synthetic ordinary author attachments."""
+from pathlib import Path
+import unittest
+import json
+import hashlib
+import os
+import subprocess
+import sys
+import tempfile
+
+SCRIPT=Path(__file__).resolve().parents[1]/"scientific-communication"/"scripts"/"review_packet.py"
+
+class PacketTests(unittest.TestCase):
+    def setUp(self):
+        td=tempfile.TemporaryDirectory();self.addCleanup(td.cleanup);self.d=Path(td.name)
+        self.put("draft.md","Methods\nWe dried the ribbons overnight.\nResults\nTransmission was measured (Figure 4).\n")
+        self.put("received.md","Methods\nThe ribbons were dried for 9 h.\nResults\nTransmission was measured (Figure 4).\n")
+        self.put("si.md","Figure S6. Detector housing.\nThe geometry is in Figure S6.\n")
+        self.put("captions.txt","Figure 4. Fast-trace comparison.\n")
+        self.put("reply.txt",'Reviewer 1\nComment 1: State drying duration.\nResponse: The revised manuscript now reads: “The ribbons were dried for 9 h.”\n')
+        self.put("source.txt","(a) Open squares represent reference; filled squares represent candidate.\n")
+        self.put("caption.txt","(a) Open squares represent reference; filled squares represent candidate.\n")
+        self.put("draw.svg",'<svg xmlns="http://www.w3.org/2000/svg"><text id="key">(a) Open squares represent reference; filled squares represent candidate.</text></svg>')
+        self.all=["--main","received.md","--previous-main","draft.md","--si","si.md","--captions","captions.txt","--reply","reply.txt","--key-source","source.txt","--key-caption","caption.txt","--legend-svg","draw.svg"]
+    def put(self,n,s): (self.d/n).write_text(s,encoding="utf-8")
+    def probe(self,argv,astext=False):
+        def snap(): return {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in self.d.iterdir() if p.is_file()}
+        before=snap()
+        q=subprocess.run([sys.executable,"-B",str(SCRIPT),*argv,*([] if astext else ["--json"])],cwd=self.d,capture_output=True,text=True,check=False)
+        self.assertEqual(snap(),before)
+        return q.returncode,(q.stdout if astext else json.loads(q.stdout))
+    def test_intact_mixed_packet(self):
+        e,r=self.probe(self.all);self.assertEqual(e,0);self.assertEqual(r["status"],"no_flags_in_checked_subset")
+        self.assertEqual(r["findings"],[]);self.assertEqual({k:v["state"] for k,v in r["coverage"].items()},dict.fromkeys(("response","keys","anchors"),"checked"))
+        self.assertEqual(r["coverage"]["anchors"]["linked"],2);self.assertEqual(r["coverage"]["response"]["points"],1);self.assertEqual(r["coverage"]["keys"]["written_legend"]["delivered_keys"],2)
+    def test_mixed_defects_located_with_distinct_roles(self):
+        self.put("received.md","Methods\nWe dried the ribbons briefly.\nResults\nTransmission was measured (Table 4).\n")
+        self.put("si.md","Figure S6. Detector housing.\nThe ribbons were dried for 9 h.\n")
+        self.put("draw.svg",'<svg xmlns="http://www.w3.org/2000/svg"><text id="mixed">(a) Open squares represent candidate; filled squares represent reference.</text></svg>')
+        e,r=self.probe(self.all);self.assertEqual(e,2)
+        issues={(i["check"],i["code"]) for i in r["findings"]}
+        self.assertNotIn(("response","check_context"),issues)
+        self.assertIn(("anchors","no_declaration_in_supplied_text"),issues)
+        self.assertIn(("response","only_in_other_revised_file"),issues)
+        self.assertIn(("keys","assigned_another_key_meaning"),issues)
+        a=next(x for x in r["findings"] if x["check"]=="anchors");self.assertEqual(a["evidence"][0]["location"],"line 4")
+        b=next(x for x in r["findings"] if x["check"]=="response");self.assertIn(("si.md","line 2"),[(v["file"],v.get("location")) for v in b["evidence"]])
+        c=next(x for x in r["findings"] if x["check"]=="keys");self.assertIn(("draw.svg","SVG text 1 #mixed"),[(v["file"],v["location"]) for v in c["evidence"]])
+    def test_partial_requested_check_does_not_hide_other_results(self):
+        e,r=self.probe(["--main","received.md","--captions","captions.txt","--check","anchors","--check","response"])
+        self.assertEqual((e,r["status"]),(2,"incomplete"));self.assertEqual(r["coverage"]["anchors"]["linked"],1)
+        self.assertEqual(r["coverage"]["response"]["state"],"unavailable");self.assertEqual(r["coverage"]["keys"]["state"],"not_selected")
+    def test_single_role_does_not_claim_other_checks(self):
+        e,r=self.probe(["--main","received.md","--captions","captions.txt"])
+        self.assertEqual(e,0);self.assertEqual(r["coverage"]["response"]["state"],"not_supplied");self.assertEqual(r["coverage"]["keys"]["state"],"not_supplied")
+    def test_key_unsupported_svg_still_checks_caption(self):
+        self.put("caption.txt","(a) Open squares represent candidate; filled squares represent reference.\n")
+        e,r=self.probe(["--key-source","source.txt","--key-caption","caption.txt","--legend-svg","absent.svg"])
+        self.assertEqual(e,2);self.assertEqual(r["coverage"]["keys"]["state"],"partial")
+        self.assertEqual(sorted(x["code"] for x in r["findings"]),["assigned_another_key_meaning"]*2+["legend_unavailable"])
+    def test_no_self_corroboration_alias(self):
+        e,r=self.probe(["--key-source","source.txt","--key-caption","./source.txt"]);self.assertEqual((e,r["status"]),(2,"incomplete"))
+        self.assertIn("same physical file",r["findings"][0]["message"])
+    def test_no_automatic_excerpt_or_selection_of_old_document(self):
+        e,r=self.probe(["--previous-main","draft.md","--captions","captions.txt","--key-source","source.txt"])
+        self.assertEqual(e,2);self.assertEqual(r["coverage"]["keys"]["state"],"unavailable")
+        self.assertEqual(r["coverage"]["response"]["state"],"unavailable")
+    def test_svg_geometry_only_one_coverage_note(self):
+        self.put("draw.svg",'<svg xmlns="http://www.w3.org/2000/svg"><rect x="2" y="6"/><text>reference</text></svg>')
+        e,r=self.probe(self.all)
+        self.assertEqual((e,r["status"]),(2,"incomplete"))
+        self.assertEqual([(i["code"],i["priority"]) for i in r["findings"]],[("no_explicit_written_legend","coverage")])
+        self.assertEqual(r["coverage"]["keys"]["caption"]["delivered_keys"],2)
+    def test_single_check_ignores_irrelevant_broken_paths(self):
+        e,r=self.probe(["--check","keys","--key-source","source.txt","--key-caption","caption.txt","--reply","missing","--main","also-missing.docx"])
+        self.assertEqual(e,0);self.assertEqual(r["coverage"]["anchors"]["state"],"not_selected");self.assertEqual(r["coverage"]["response"]["state"],"not_selected")
+    def test_multiple_caption_sheets_used_not_last_wins(self):
+        self.put("main2.md","Compare Figure 1 with Figure 2.\n")
+        self.put("c1.txt","Figure 1. Clockwork.\n")
+        self.put("c2.txt","Figure 2. Enclosure.\n")
+        e,r=self.probe(["--main","main2.md","--captions","c1.txt","--captions","c2.txt"])
+        self.assertEqual(e,0);self.assertEqual(r["coverage"]["anchors"]["linked"],2)
+        p=subprocess.run([sys.executable,"-B",str(SCRIPT),"--main","main2.md","--main","draft.md"],cwd=self.d,text=True,capture_output=True)
+        self.assertEqual(p.returncode,2);self.assertIn("not multiple alternatives",p.stderr)
+    def test_adapter_projects_optional_statement_cards_without_certifying_an_answer(self):
+        self.put("reply.txt","Reviewer 7\nComment 1: How many coils entered the primary cohort?\nResponse: We now report in Methods that 19 coils entered the primary cohort.\n")
+        self.put("received.md","Methods\nWe compared 18 coils in the primary cohort.\n")
+        self.put("draft.md","Methods\nWe compared 18 coils in the primary cohort.\n")
+        opts=["--check","response","--reply","reply.txt","--main","received.md","--previous-main","draft.md"]
+        e,r=self.probe(opts)
+        # Do not fabricate a card on installations with the quotation-only backend.
+        raw=subprocess.run([sys.executable,"-B",str(SCRIPT.with_name("review_response.py")),"reply.txt",
+                            "--main-after","received.md","--main-before","draft.md","--json"],
+                           cwd=self.d,text=True,capture_output=True,check=True)
+        cards=json.loads(raw.stdout)["items"][0].get("statement_evidence",[])
+        self.assertEqual(r["coverage"]["response"]["statements"],len(cards));self.assertEqual(e,2)
+        if cards:
+            self.assertEqual(cards[0]["finding"],"different_source_token_inspect_scope")
+            hit,=r["findings"];self.assertEqual(hit["priority"],"inspect");self.assertIn("same wording",hit["message"])
+            self.assertIn(("received.md","line 2","18"),[(v["file"],v.get("location"),v.get("source_token")) for v in hit["evidence"]])
+        else:
+            self.assertEqual(r["coverage"]["response"]["state"],"partial")
+    def test_section_mismatch_is_not_scientific_verdict(self):
+        self.put("reply.txt",'Reviewer 4\nComment 2: Clarify how long.\nResponse: We revised the main manuscript Results to read: “The ribbons were dried for 9 h.”\n')
+        e,r=self.probe(["--check","response","--main","received.md","--previous-main","draft.md","--reply","reply.txt"])
+        self.assertEqual(e,2);self.assertIn("different_heading_check_location",[x["code"] for x in r["findings"]])
+        self.assertEqual(r["findings"][0]["priority"],"inspect")
+    def test_section_and_missing_old_boundaries(self):
+        e,r=self.probe(["--check","response","--main","received.md","--reply","reply.txt"])
+        self.assertEqual(e,0);self.assertIn("no previous version"," ".join(r["coverage"]["response"]["limits"]))
+    def test_short_text_no_entire_response_dump(self):
+        self.put("reply.txt","Reviewer 3\nComment 1: State the rule.\nResponse:\nComment 2: State equilibration time.\nResponse:\n")
+        e,s=self.probe(["--check","response","--reply","reply.txt","--main","received.md","--limit","1"],True)
+        self.assertEqual(e,2);self.assertIn("point 1",s);self.assertNotIn("point 2",s);self.assertIn("1 additional finding",s)
+    def test_unsupported_response_structure_not_silent(self):
+        self.put("reply.txt","We revised the paper, thank you.\n")
+        e,r=self.probe(self.all);self.assertEqual((e,r["status"]),(2,"incomplete"))
+        self.assertEqual(r["coverage"]["response"]["state"],"unavailable");self.assertEqual(r["coverage"]["keys"]["state"],"checked")
+    def test_partial_ambiguous_key_and_manual_response(self):
+        self.put("source.txt","(a) Asterisks represent training wells.\n(b) Asterisks represent excluded runs.\n")
+        self.put("caption.txt","Asterisks represent training wells.\n")
+        self.put("reply.txt","Reviewer 1\nComment 3: Show calibration.\nResponse: We will update this after another run.\n")
+        e,r=self.probe(self.all[:-2]);self.assertEqual(e,2);self.assertIn("scope_unresolved",{i["code"] for i in r["findings"]})
+        self.assertEqual(r["coverage"]["response"]["state"],"partial");self.assertIn("statistical uncertainty",r["not_assessed"])
+        self.assertTrue(any(i["code"]=="manual_answer_review" and i["priority"]=="inspect" for i in r["findings"]))
+        self.assertNotIn("check_first",r["counts"])
+
+if __name__=="__main__":unittest.main()

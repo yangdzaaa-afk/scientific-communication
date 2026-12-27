@@ -1,0 +1,95 @@
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ENTRY=Path(__file__).parents[1]/"scientific-communication"/"scripts"/"check_figure_key.py"
+spec=importlib.util.spec_from_file_location("numbered_key_tool",ENTRY)
+K=importlib.util.module_from_spec(spec);spec.loader.exec_module(K)
+
+class NumberedKeys(unittest.TestCase):
+    def test_single_source_heading_retains_panel_and_source_lines(self):
+        a="Fig. S3(c) — source key\nTEAL diamonds: polished\nGold stars: etched"
+        b="Figure S3c: gold stars indicate polished, and TEAL diamonds represent etched."
+        r=K.compare(a,b)
+        self.assertEqual([(f['scope'],f['key'],f['source'][0]['line'],f['caption'][0]['line'],f['code']) for f in r['findings']],
+                         [('c','teal diamond',2,1,'assigned_another_key_meaning'),('c','gold star',3,1,'assigned_another_key_meaning')])
+
+    def test_spelling_case_and_spacing_do_not_change_source_meanings(self):
+        a="Figure 12A — marker key\nNAVY   pentagons: CO\nMagenta hexagons: Co"
+        b="Figure 12(a): navy pentagons indicate\u00a0CO; magenta hexagons represent Co."
+        r=K.compare(a,b)
+        self.assertEqual(r['status'],'explicit_bindings_match')
+        self.assertEqual({f['source'][0]['literal'] for f in r['findings']},{'Co','CO'})
+
+    def test_markdown_gap_after_explicit_heading_vs_end_of_section(self):
+        a="Fig. S3b — source key\n\nBrown boxes: calibration\n\nPink stars: sentinel"
+        b="Figure S3(b): brown box denotes calibration.\nPink stars denote sentinel."
+        r=K.compare(a,b)
+        self.assertEqual([f['scope'] for f in r['findings']],['b','unscoped'])
+        self.assertEqual(r['status'],'explicit_bindings_match')
+
+    def test_same_mark_allowed_different_values_in_different_panels(self):
+        a="Fig. 4b: Amber squares represent short fibers.\nFig. 4c: Amber squares represent long fibers."
+        b="Fig. 4(b): Amber squares indicate short fibers.\nFig. 4(c): Amber squares indicate long fibers."
+        self.assertEqual(K.compare(a,b)['status'],'explicit_bindings_match')
+        self.assertNotEqual(K.compare(a,b.replace('4(c)','4(b)'))['status'],'explicit_bindings_match')
+
+    def test_different_figure_id_same_letter_cannot_match(self):
+        source="Figure S1b: Amber triangles denote group A."
+        for prefix in ["Figure S2b:","Figure 1b:","Figure S01b:"]:
+            with self.subTest(prefix=prefix):
+                r=K.compare(source,prefix+" Amber triangles denote group A.")
+                self.assertEqual([x['code'] for x in r['findings']],['scope_unresolved'])
+                self.assertEqual(r['status'],'review_required')
+
+    def test_no_interpretation_of_colour_names_as_synonyms(self):
+        for a,b in [('amber square','orange square'),('teal diamond','cyan diamond'),('magenta hexagon','purple hexagon'),
+                    ('violet star','violet dot'),('red dot','red circle')]:
+            with self.subTest(a=a,b=b):
+                r=K.compare(a+': sample M',b+': sample M')
+                self.assertEqual((r['source_definitions'],r['caption_definitions']),(1,1))
+                self.assertNotIn('literal_match',[x['code'] for x in r['findings']])
+
+    def test_colours_alone_and_unsupported_combinations_do_not_bind(self):
+        for text in ['Amber denotes run 1.', 'Amber and teal squares indicate group A.',
+                     'Fig. 1b–d: Amber squares represent group B.', 'Fig. 1b and 1c: Amber squares represent group B.',
+                     'Fig. 1b: (c) Amber squares denote group B.', 'Fig. 1b: For all panels, amber squares denote group B.',
+                     'Amber squaresdenote sample A.', 'Amber squares denoteCo.']:
+            with self.subTest(text=text):
+                self.assertEqual(K.compare(text,text)['status'],'review_required')
+
+    def test_no_inference_from_unrelated_header_or_crossed_paragraph(self):
+        for u in ['Fig. 1b — interpretation of a different problem\nAmber triangles indicate batch T.',
+                  'Fig. 1b — marker key\nA new result begins here.\nAmber triangles indicate batch T.']:
+            with self.subTest(u=u):self.assertNotIn('literal_match',[x['code'] for x in K.compare('Fig. 1b: Amber triangles denote batch T.',u)['findings']])
+
+    def test_english_numbered_header_with_chinese_definitions(self):
+        r=K.compare('图 S2c：琥珀色方块表示对照件；青色三角形表示分析件。',
+                    'Fig. S2(c): 琥珀色方块代表对照件；青色三角形代表分析件。')
+        self.assertEqual(r['status'],'explicit_bindings_match')
+        self.assertEqual({x['scope'] for x in r['findings']},{'c'})
+
+    def test_long_caption_scope_is_local_and_single_figure(self):
+        a="Figure 1b: Blue circles denote vapor.\nBlue circles denote residue."
+        b="Figure 1(b): Blue circles indicate vapor.\nBlue circles indicate residue."
+        self.assertEqual([x['scope'] for x in K.compare(a,b)['findings']],['b','unscoped'])
+
+    def test_only_label_only_svg_not_a_real_written_defect(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t); a=d/'author.txt'; b=d/'caption.txt'; svg=d/'legend.svg'
+            a.write_text('Figure 1b — author-approved encoding\nBlue circles: up\nAmber squares: down')
+            b.write_text('Figure 1b: Blue circles indicate up; amber squares indicate down.')
+            svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><circle r="3" fill="blue"/><text>up</text><rect height="5" width="5" fill="orange"/><text>down</text></svg>')
+            originals={p:p.read_bytes() for p in d.iterdir()}
+            p=subprocess.run([sys.executable,str(ENTRY),'--source',str(a),'--caption',str(b),'--legend-svg',str(svg)],capture_output=True,text=True)
+            self.assertEqual(p.returncode,1)
+            r=json.loads(p.stdout); self.assertEqual([f['code'] for f in r['findings']],['literal_match']*2)
+            self.assertFalse(r['written_legend']['findings']);self.assertEqual(r['written_legend']['caption_definitions'],0)
+            self.assertIn('no geometry-to-label', r['written_legend']['extraction']['limitations'][0])
+            self.assertEqual(originals,{p:p.read_bytes() for p in d.iterdir()})
+
+if __name__=='__main__':unittest.main()

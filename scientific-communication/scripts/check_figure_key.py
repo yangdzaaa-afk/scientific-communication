@@ -11,10 +11,11 @@ from pathlib import Path
 MAX_BYTES = 1_000_000
 GLOBAL, UNSCOPED = "all panels", "unscoped"
 # These are literal descriptions of marks, not interpretations of their scientific meaning.
-ADJ = r"open|filled|hollow|solid|dashed|dotted|dash[- ]dotted|dash[- ]dot|double|single|thick|thin|black|white|red|green|blue|gray|grey|orange|purple|yellow"
-NOUN = r"circles?|squares?|triangles?|diamonds?|arrows?|lines?|curves?|bars?|boxes?"
+COLOR = r"black|white|red|green|blue|gray|grey|orange|purple|yellow|amber|teal|cyan|magenta|brown|pink|violet|navy|gold|maroon|turquoise"
+ADJ = rf"open|filled|hollow|solid|dashed|dotted|dash[- ]dotted|dash[- ]dot|double|single|thick|thin|{COLOR}"
+NOUN = r"circles?|squares?|triangles?|diamonds?|dots?|stars?|hexagons?|pentagons?|arrows?|lines?|curves?|bars?|box(?:es)?"
 EN = rf"(?:(?:(?:{ADJ})\s+){{1,3}}(?:{NOUN})|asterisks?|daggers?|double daggers?)"
-ZH = r"(?:(?:空心|实心|黑色|白色|红色|绿色|蓝色|灰色|橙色|紫色|黄色|粗|细|双|单|虚线|实线|点线){1,3}(?:圆点|圆圈|三角形|方块|菱形|箭头|曲线|线条)|虚线|实线|点线|星号)"
+ZH = r"(?:(?:空心|实心|黑色|白色|红色|绿色|蓝色|灰色|橙色|紫色|黄色|琥珀色|青色|棕色|粉色|品红色|粗|细|双|单|虚线|实线|点线){1,3}(?:圆点|圆圈|三角形|方块|菱形|箭头|曲线|线条)|虚线|实线|点线|星号)"
 GLYPH = r"[○●△▲□■◇◆*†‡]"
 KEY = rf"(?:{EN}|{ZH}|{GLYPH})"
 VERB = r"(?:denotes?|indicates?|represents?|marks?|means?|stands? for|表示|代表|指示|[:：=])"
@@ -45,12 +46,52 @@ def literal(s):
 
 DECL_SIGNAL = re.compile(r"\b(?:denotes?|indicates?|represents?|stands? for|corresponds? to)\b|表示|代表|指示|对应", re.I)
 
+
+# A numbered figure is a real identifier, not decoration. A compact panel suffix
+# on an isolated key heading applies to its following contiguous declaration rows.
+FIG_PREFIX = r"(?:Fig(?:ure)?\.?\s*|图\s*)"
+FIG_LEAD = re.compile(rf"^\s*{FIG_PREFIX}(?P<id>S?\d+)", re.I)
+FIG_HEAD = re.compile(rf"^\s*{FIG_PREFIX}(?P<id>S?\d+)(?:(?P<p>[a-z])|\s*[（(](?P<q>[a-z])[）)])?"
+                      r"\s*(?P<sep>[:：.。—–-]|$)\s*(?P<body>.*)$", re.I)
+KEY_HEADING = re.compile(r"(?:(?:author[- ]approved|source|original|written)\s+)?(?:encodings?|(?:marker |figure |symbol )?keys?|legends?|captions?)|(?:作者确认的?)?(?:图例|编码|标记说明)", re.I)
+
+def figure_numbers(text):
+    return {m["id"].upper() for line in text.splitlines() if (m:=FIG_LEAD.match(line))}
+
 def declarations(text):
     result, pending = [], []
+    section = UNSCOPED
+    fresh_heading = False
     for i, line in enumerate(text.splitlines(), 1):
-        # Limit one figure per invocation. A lead "Fig. 2." is not a scope.
-        line = re.sub(r"^\s*(?:Fig(?:ure)?\.?\s*(?:S?\d+)|图\s*S?\d+)\s*[.。:：]\s*", "", line, flags=re.I)
-        scope = UNSCOPED
+        if not line.strip():
+            if section is not None and not fresh_heading:
+                section = UNSCOPED  # don't leak a completed key list across a paragraph break
+            continue
+        if section not in (None, UNSCOPED) and not (FIG_LEAD.match(line) or SINGLE.match(line.lstrip()) or
+                re.match(rf"^\s*(?:(?:the|a|an)\s+)?{KEY}\s*{VERB}", line, re.I)):
+            section = UNSCOPED  # unrelated text breaks the contiguous key list
+        scope = section
+        fresh_heading = False
+        if FIG_LEAD.match(line):
+            h = FIG_HEAD.match(line)
+            if not h:
+                pending.append({"line":i,"scope":"unresolved","quote":line.strip(),"reason":"unsupported figure/panel heading"})
+                section = None
+                continue
+            panel = (h["p"] or h["q"] or "").lower()
+            body = h["body"].strip()
+            section = UNSCOPED
+            scope = panel or UNSCOPED
+            if not body or KEY_HEADING.fullmatch(body):
+                section, fresh_heading = scope, True
+                continue
+            if h["sep"] in ("—","–","-"):
+                # Could be e.g. Fig. 1b–d. Don't turn a range into just its first panel.
+                pending.append({"line":i,"scope":"unresolved","quote":line.strip(),"reason":"unsupported figure/panel heading"})
+                section = None
+                continue
+            line = body
+        inherited = scope
         for raw in re.split(r"[;；。!！]|\.(?=\s|$)|(?<=[?？])", line):
             raw = raw.strip()
             if not raw:
@@ -71,6 +112,10 @@ def declarations(text):
                     scope, raw_clause = next(z.lower() for z in m.groups() if z), raw[m.end():]
                 else:
                     raw_clause = raw
+                if (g or m) and inherited not in (None, UNSCOPED, scope):
+                    pending.append({"line":i,"scope":"unresolved","quote":raw,"reason":"panel declaration conflicts with numbered panel heading"})
+                    section = scope = None
+                    continue
                 if scope is not None:
                     pairs = re.split(rf"[,，]\s*(?:and\s+|且|并且)?(?=(?:(?:the|a|an)\s+)?{KEY}\s*{VERB})", raw_clause, flags=re.I)
                     for segment in pairs:
@@ -81,7 +126,9 @@ def declarations(text):
                         if match:
                             value = literal(match["value"])
                             # English finite verb must end before its complement.
-                            bad_boundary = match["verb"].isascii() and match["verb"][-1:].isalpha() and not segment[match.end("verb"):].startswith((" ", "\t"))
+                            word_verb = match["verb"].isascii() and match["verb"][-1:].isalpha()
+                            bad_boundary = word_verb and (not segment[match.end("verb"):][:1].isspace() or
+                                (match["key"][-1:].isascii() and match["key"][-1:].isalpha() and not segment[match.end("key"):match.start("verb")]))
                             if not (bad_boundary or UNSAFE.search(value) or re.search(rf"(?:\band\b|和|及|与)\s*(?:the\s+)?{KEY}\b|{KEY}\s*{VERB}", value, re.I) or re.search(r"[,，].+|^[-–—=]", value)):
                                 result.append({"scope":scope, "key":cue(match["key"]), "literal":value, "line":i, "quote":segment})
                                 continue
@@ -106,6 +153,10 @@ def compare(source, caption):
 
     used = set()
     # An unscoped definition in one document cannot silently stand in for selected panels in the other.
+    ids = sorted(figure_numbers(source) | figure_numbers(caption))
+    if len(ids)>1:
+        emit("scope_unresolved","figure","figure identity",ss,cs,figure_ids=ids)
+        si.clear(); ci.clear()  # single-figure contract: never match panels across figure numbers
     for (scope,key), expected in si.items():
         observed = ci.get((scope,key), [])
         if observed:
@@ -195,6 +246,11 @@ def main(argv=None):
         if args.legend_svg:
             legend, locations, limitations = written_svg_legend(args.legend_svg)
             visual = compare(source,legend)
+            if not visual["caption_definitions"] and not visual["unparsed"]["caption"]:
+                # Text labels beside geometry are not written symbol-to-meaning declarations.
+                # A single coverage limit, not one apparent author defect per missing key.
+                limitations.append("no explicit written key in extracted SVG text; no geometry-to-label binding inferred")
+                visual["findings"] = []
             visual["extraction"] = {"kind":"simple SVG text layer, not a rendered observation","locations":locations,"limitations":limitations}
             result["written_legend"] = visual
             if limitations or visual["status"]!="explicit_bindings_match": result["status"]="review_required"

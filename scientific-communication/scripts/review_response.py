@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import re
 import sys
@@ -49,7 +50,7 @@ def with_headings(blocks, omitted=0, styles=None):
     locs, last = {}, None
     for loc, text in blocks:
         heading = text.strip().lstrip("#").strip().rstrip(":：").casefold()
-        if heading in HEADINGS or (styles and loc in styles):
+        if heading in HEADINGS or (styles and loc in styles) or re.match(r"^#{1,6}\s+",text.strip()):
             last = {"text": text, "location": loc, "recognized_section": HEADINGS.get(heading)}
         if last:
             locs[loc] = last
@@ -114,6 +115,7 @@ def source(path):
 REVIEWER = re.compile(r"^(?:#{1,6}\s*)?(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：.]?\s*$", re.I)
 COMMENT = re.compile(r"^(?:#{1,6}\s*)?(?:(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[,，:：./—–\-]\s*)?(?:Comment|Point|意见|问题)\s*#?\s*(\d+(?:\.\d+)*)\s*(?:[:：.)、]\s*(.*)|$)", re.I)
 RESPONSE = re.compile(r"^(?:#{1,6}\s*)?(?:Authors?'? response|Response|Reply|作者回复|回复|答复)\s*[:：]\s*(.*)$", re.I)
+INLINE = re.compile(r"^(?:#{1,6}\s*)?(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：]\s*(\S.*)$", re.I)
 QUOTES = re.compile(r'“([^”\n]+)”|"([^"\n]+)"|「([^」\n]+)」')
 DOC = r"(?:revised\s+)?(?:main manuscript|manuscript|main text|supporting information|supplementary information|si)"
 TARGET = re.compile(r"\b(" + DOC + r")\b|正文|主文|补充信息|补充材料|附件", re.I)
@@ -169,6 +171,92 @@ def compare(q, target, section, docs):
     return result
 
 
+# Explicit, non-verbatim assertions are separate from quoted edits. Only two
+# narrow types have a comparison rule. Everything else stays manual.
+SEC = r"(?P<section>methods|results)"
+CTX = r"(?P<context>(?:primary|final) (?:comparison|analysis|cohort))"
+NOUN = r"(?P<noun>[a-z]{2,30}s)"
+COUNT = re.compile(r"We (?:now )?(?:state|report|specify) in (?:the )?" + SEC +
+    r"(?: section)? that (?P<value>[0-9]{1,8}) " + NOUN +
+    r" (?:entered|were included in|were used in) the " + CTX +
+    r"(?: and (?:describe|discuss|report|list) [^.;!?]+ separately)?[.]?", re.I)
+TABLE = re.compile(r"(?:Our|The) (?:revised )?" + SEC +
+    r"(?: section)? (?:refers?|refer)(?: readers)? to Table (?P<value>S?[1-9][0-9]{0,3}[a-z]?)[.]?", re.I)
+AMBIGUOUS_LIST = re.compile(r"^(?:[-*]\s+)?(?:\(?\d+[.)、]\s+|(?:Comment|Point|意见|问题)\s+\S)", re.I)
+
+
+def statement_evidence(line, loc, docs):
+    evidence = []
+    for sentence in re.split(r"(?<=[.!?])\s+", line.strip()):
+        cnt, ptr = COUNT.fullmatch(sentence), TABLE.fullmatch(sentence)
+        m = cnt or ptr
+        if not m or BLOCKED.search(sentence):
+            continue
+        section, value = m["section"].lower(), m["value"]
+        if cnt:
+            # Same scientific noun and named set, not any number in the section.
+            ctx, noun = map(re.escape, (m["context"], m["noun"]))
+            entity = r"(?P<token>[0-9]{1,8}) (?:[a-z-]{2,30} ){0,2}" + noun
+            patterns = [
+                re.compile(r"We (?:evaluated|compared|examined|included|analyzed|analysed|retained) " +
+                           entity + r" (?:in|for) the " + ctx + r"[.]?", re.I),
+                re.compile(r"The (?:complete )?" + ctx + r" (?:included|comprised|contained) " +
+                           entity + r"(?:; .*|[.]?)", re.I)]
+        else:
+            patterns = [re.compile(r"\b(?:listed|presented|given|shown|reported|summarized) in Table "
+                                   r"(?P<token>S?[1-9][0-9]{0,3}[a-z]?)[.]?$", re.I)]
+        rows, unresolved = {}, set()
+        for role, src in docs.items():
+            if role.startswith("si") and not cnt:
+                continue
+            entries = []
+            for position, para in src.blocks:
+                heading = src.headings.get(position) or {}
+                if role.startswith("main") and heading.get("recognized_section") != section:
+                    continue
+                for span in re.split(r"(?<=[.!?])\s+", spaces(para)):
+                    # A different number or key elsewhere in this section is not
+                    # itself a conflicting claim. Do not select one parseable
+                    # source out of competing or qualified candidates.
+                    related = (bool(re.search(r"\b"+noun+r"\b",span,re.I) and
+                                    re.search(ctx,span,re.I) and re.search(r"\d",span)) if cnt
+                               else bool(re.search(r"\bTables?\s+S?\d",span,re.I)))
+                    if BLOCKED.search(span) or re.search(r"\b(?:controls?|subset|subgroup|treated|untreated|excluded|only|at least|at most|about|approximately|rather than)\b",span,re.I):
+                        if related: unresolved.add(role)
+                        continue
+                    if ptr and len(re.findall(r"\bTables?\b|\bS[1-9][0-9]*[a-z]?\b",span,re.I)) > 2:
+                        unresolved.add(role)
+                        continue
+                    for pat in patterns:
+                        match = pat.fullmatch(span) if cnt else pat.search(span)
+                        if match:
+                            entries.append({"location":position, "text":span, "token":match["token"]})
+                            break
+                    else:
+                        if related: unresolved.add(role)
+            rows[role] = entries
+        after = rows.get("main_after", [])
+        if "main_after" not in docs or docs["main_after"].omitted or "main_after" in unresolved or len(after) != 1:
+            finding = "inspect_scope_or_missing_source"
+        elif after[0]["token"].casefold() == value.casefold():
+            finding = "matching_source_token"
+        else:
+            finding = "different_source_token_inspect_scope"
+        card = {"kind":"cohort_count" if cnt else "table_pointer", "target":"main", "section":section,
+                "letter_location":loc, "statement":sentence, "stated_token":value,
+                "finding":finding, "source_evidence":rows}
+        if len(after) == 1 and "main_before" in rows:
+            card["same_sentence_in_prior_section"] = [
+                x["location"] for x in rows["main_before"] if x["text"] == after[0]["text"]]
+        if cnt:
+            card["alignment"] = {"counted_noun":m["noun"], "named_set":m["context"],
+                                 "boundary":"Compare entity modifiers and experimental conditions manually."}
+        if unresolved:
+            card["unparsed_related_text_in"] = sorted(unresolved)
+        evidence.append(card)
+    return evidence
+
+
 def audit(letter, docs):
     if letter.omitted:
         raise ValueError("response letter has unsupported Word content; supply a clean text copy")
@@ -177,23 +265,37 @@ def audit(letter, docs):
     for loc, line in letter.blocks:
         line = line.strip()
         r, c, a = REVIEWER.fullmatch(line), COMMENT.fullmatch(line), RESPONSE.fullmatch(line)
+        inline = INLINE.fullmatch(line)
         if r:
             reviewer, item, responding = r[1], None, False
         elif c:
+            if item is not None and "inline_response_count" in item and not item["inline_response_count"]:
+                item["ambiguous_inline"] = True
             reviewer = c[1] or reviewer
             item = {"reviewer": reviewer, "comment": c[2], "letter_location": loc,
                     "comment_text": c[3] or "", "response": [], "entered_response": False}
             items.append(item)
             responding = False
+        elif inline:
+            reviewer, responding = inline[1], False
+            item = {"reviewer":reviewer, "comment":"unnumbered", "letter_location":loc,
+                    "comment_text":inline[2], "response":[], "entered_response":False,
+                    "inline_response_count":0,
+                    "ambiguous_inline":bool(AMBIGUOUS_LIST.match(inline[2]) or re.search(r"\b(?:Response|Reply)\s*:|回复\s*[:：]",inline[2],re.I))}
+            items.append(item)
         elif re.match(r"^(?:#{1,6}\s*)?(?:Reviewer\s+(?:#?\d|[A-Z][:：.]|[A-Z]$)|审稿人\s*\S|(?:Comment|Point|意见|问题)\s*#?\s*\d)", line, re.I):
             warnings.append({"letter_location":loc, "text":line,
                              "reason":"unsupported point/reviewer heading; inspect following blocks"})
             reviewer, item, responding = None, None, False
         elif a and item is not None:
+            if "inline_response_count" in item:
+                item["inline_response_count"] += 1
             responding = item["entered_response"] = True
             if a[1]:
                 item["response"].append((loc, a[1]))
         elif item is not None:
+            if "ambiguous_inline" in item and AMBIGUOUS_LIST.match(line):
+                item["ambiguous_inline"] = True
             if responding:
                 item["response"].append((loc, line))
             else:
@@ -202,6 +304,8 @@ def audit(letter, docs):
             outside += 1
     if not items:
         raise ValueError("no explicit numbered Comment/Point/意见 and Response/回复 sections found")
+    inline_labels = [i["reviewer"] for i in items if "inline_response_count" in i]
+    repeated_inline = {label for label,n in Counter(inline_labels).items() if n > 1}
     seen = set()
     for item in items:
         key = (item["reviewer"], item["comment"])
@@ -212,8 +316,18 @@ def audit(letter, docs):
         item["response_text"] = "\n".join(t for _, t in lines)
         item["checks"] = []
         item["unclassified_quotes"] = []
+        inline_ambiguous = item.pop("ambiguous_inline", False)
+        markers = item.pop("inline_response_count", None)
+        if markers is not None and (inline_ambiguous or markers > 1 or item["reviewer"] in repeated_inline):
+            warnings.append({"letter_location":item["letter_location"], "reason":"ambiguous unnumbered block; inspect the original response sequence"})
+            item["review"] = "manual_block_alignment"
+            del item["entered_response"]
+            continue
         prev_line = ""
         for loc, line in lines:
+            statements = statement_evidence(line, loc, docs)
+            if statements:
+                item.setdefault("statement_evidence", []).extend(statements)
             end = 0
             for match in QUOTES.finditer(line):
                 q = next(v for v in match.groups() if v is not None)
@@ -228,7 +342,9 @@ def audit(letter, docs):
         item["review"] = ("missing_response" if not lines else
                           "check_quotations_and_answer" if item["checks"] else "manual_answer_review")
         del item["entered_response"]
-    return {"scope": "literal body-text quotation locations only; not scientific adequacy, "
+    statement_note = ("Separately: explicit unquoted count/table assertions compared with scoped source tokens; "
+                      if any(i.get("statement_evidence") for i in items) else "")
+    return {"scope": statement_note + "literal body-text quotation locations only; not scientific adequacy, "
             "journal compliance, correct paragraph placement or proof of an edit at that location",
             "unassigned_letter_blocks": outside, "letter_warnings": warnings, "omitted_blocks": {k:v.omitted for k,v in docs.items()},
             "items": items}
@@ -246,6 +362,11 @@ def readable(report):
                 se = c["section_evidence"]
                 out.append(f"    section ({se['named_in_reply']}): {se['check']}")
                 out.extend(f"      {loc}: {a['text']} ({a['location']})" for loc,a in se["nearest_preceding_heading"].items() if a)
+        for c in item.get("statement_evidence", []):
+            out.append(f"  Unquoted {c['kind']} ({c['letter_location']}): {c['statement']}")
+            out.append(f"    {c['section']}: {c['finding']}; compare wording, not scientific validity")
+            for role, entries in c["source_evidence"].items():
+                out.extend(f"    {role} {e['location']}: {e['text']}" for e in entries)
         for q in item["unclassified_quotes"]:
             out.append(f"  manual quotation check ({q['letter_location']}): “{q['quote']}”")
         out.append("")

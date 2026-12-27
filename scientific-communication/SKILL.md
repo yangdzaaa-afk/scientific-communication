@@ -20,6 +20,7 @@ For a clear, local wording fix, return the edit directly. For substantial work, 
 
 - Figure/plot/TOC/diagram layout, emphasis and reader testing: [visual-design.md](references/visual-design.md).
 - For conflicting written keys in one figure, compare the author’s source, delivered caption and optional SVG text layer using [figure-key-review.md](references/figure-key-review.md); inspect the render before inferring what marks actually convey.
+- For mixed manuscript/SI/reply/figure materials, start with the selective [packet review](references/packet-review.md) and inspect the source locations it flags; scientific adequacy and layout need separate review.
 - For a point-by-point reviewer response and revised manuscript/SI, [verify the quoted revisions against the actual files](references/reviewer-response.md); check each requested change separately.
 - Manuscript, caption, scientific fact/quantity protection, author style: [writing-and-evidence.md](references/writing-and-evidence.md).
 - For a whole manuscript’s reader question and argument, [build a source-pinned reverse outline and preview a reader path](references/storyline.md).
