@@ -1,0 +1,5 @@
+# Independent paired Pearson source-to-table review
+
+Two synthetic paired data sources (8 and 20 records) were recomputed by exact arithmetic and independently reconciled with actual archived numeric table and graph-request products. Both pairs are completely negatively correlated; baseline raw output was 0 and −0.357143, with row reversal changing the latter to −0.566947. Fixed coefficients agree to floating-point precision. Old 48/162 cells fail the comparison tolerance, new 162/162 agree, across repeated transformed, rank and control outputs: not independent samples.
+
+Root repeated the original and reduced 168-member exact-source/output archive with both ledgers byte-identical. The proof includes bilingual Results/caption and standard-library replay. Only the storage reference and reduced-source archive pin changed; no data or calculations changed. No native rendering, experimental data or causal claim; no runtime dependency. Distribution SHA256: 5330fb94d29e95512f3ef621cece36113a8c6db7fc803e14ce56301659bbf51d.
