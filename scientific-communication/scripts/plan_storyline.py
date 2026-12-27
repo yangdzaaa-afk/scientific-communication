@@ -20,7 +20,7 @@ NS = {
     '方法', '实验方法', '结果', '讨论', '结果与讨论', '结论', '局限性', '参考文献', '图注'
 }
 KIND = re.compile(r'(?<![A-Za-z])(?:(?:fig(?:ure)?s?\.?|tables?)\s*(?:S\s*)?\d+(?:[a-z](?![a-z])|\([a-z]\))?|(?:附|补充)?[图表]\s*S?\d+(?:[a-z](?![a-z])|\([a-z]\))?)', re.I)
-LINK = re.compile(r'\b(?:the former|the latter|as noted above|in the preceding|as described below|this difference|this result|these results)\b|前述|上述|如下所示|这一差异|该结果')
+LINK = re.compile(r'\b(?:the former|the latter|as noted above|in the preceding|as described below|this difference|this result|these results)\b|前述|上述|如下所示|这一差异|该结果', re.I)
 HIDDEN = {W+t for t in ('drawing','pict','object','ins','del','moveTo','moveFrom','sdt','fldChar',
                          'fldSimple','instrText','vanish','webHidden','vertAlign','sym','numPr',
                          'rPrChange','pPrChange','footnoteReference','endnoteReference','txbxContent')}
@@ -136,6 +136,43 @@ def inventory(paths):
     return files,points,omitted
 
 
+def changed_context(manuscript, start, end, proposed):
+    """Show changed immediate neighbors of literal cues, not inferred antecedents."""
+    block = proposed[0]['group']
+    def margin(i):
+        if 0 <= i < len(manuscript):
+            p = manuscript[i]
+            if p['kind'] == 'passage' and p['group'] == block:
+                return [p]
+        return []
+    def neighbors(seq):
+        return {p['id']: (seq[i-1] if i else None, seq[i+1] if i+1 < len(seq) else None)
+                for i, p in enumerate(seq)}
+    def context(p):
+        return None if p is None else {'id': p['id'], 'location': p['location'], 'excerpt': snippets(p['text'])}
+    left, right = margin(start-1), margin(end)
+    ordered = left + proposed + right
+    before, after = neighbors(left + manuscript[start:end] + right), neighbors(ordered)
+    in_span = {p['id'] for p in proposed}
+    checks = []
+    for p in ordered:
+        ident = p['id']
+        if before[ident] == after[ident]:
+            continue
+        shown = set()
+        for m in LINK.finditer(p['text']):
+            literal = m.group()
+            forward = literal.casefold() in ('as described below', '如下所示')
+            prev, new = before[ident][int(forward)], after[ident][int(forward)]
+            if prev != new and forward not in shown:
+                shown.add(forward)  # One comparison per passage and direction.
+                checks.append({'id': ident, 'location': p['location'], 'literal': literal,
+                               'excerpt': snippets(p['text']), 'outside_order_span': ident not in in_span,
+                               'neighbor_direction': 'next' if forward else 'previous',
+                               'before': context(prev), 'after': context(new)})
+    return checks
+
+
 def outline(files,points,omitted,question,beats,order,full=False,section=None,find=None,offset=0,limit=40):
     by={p['id']:p for p in points}
     def get(ident):
@@ -197,7 +234,7 @@ def outline(files,points,omitted,question,beats,order,full=False,section=None,fi
         result['order_preview']={'changed':ids!=[p['id'] for p in orig], 'original_order':[p['id'] for p in orig],
             'proposed_order':[{'id':p['id'],'location':p['location'],'text':p['text'],'sha256_text':frozen[p['id']]} for p in proposed],
             'literal_figure_table_order':{'before':old_cues,'after':new_cues,'changed':old_cues!=new_cues},
-            'reread_after_move':[{'id':p['id'],'literal':m.group(0)} for p in proposed for m in LINK.finditer(p['text'].casefold())],
+            'reread_after_move':changed_context(manuscript, start, end, proposed),
             'boundary':('Preview only: the proposed order differs. Check transitions, references, formatting and context in the original editor.' if ids!=[p['id'] for p in orig] else 'Preview only: the proposed passage order is unchanged; no rewrite or reorder was applied.')}
     return result
 
@@ -224,7 +261,15 @@ def readable(r):
             out.append('Changed first-mention order in the readable draft (inspect before renumbering): '+', '.join(f['before'])+' → '+', '.join(f['after']))
         elif f['before']:
             out.append('First-mention order unchanged: '+', '.join(f['before']))
-        for p in q['reread_after_move']:out.append(f"Check passage dependency: {p['id']} — {p['literal']}")
+        for p in q['reread_after_move']:
+            where = ' (outside the reordered span)' if p['outside_order_span'] else ''
+            out.append(f"Reread {p['location']} [{p['id']}]{where}: {p['literal']!r} — {p['excerpt']}")
+            for stage in ('before', 'after'):
+                n = p[stage]
+                description = f"{n['location']} [{n['id']}] — {n['excerpt']}" if n else 'no adjacent prose in this readable block'
+                out.append(f"  {p['neighbor_direction'].capitalize()} passage {stage}: {description}")
+        if q['reread_after_move']:
+            out.append("A neighbor changed; only a reader can judge what the phrase refers to.")
         out.append(q['boundary'])
     return '\n'.join(out)
 

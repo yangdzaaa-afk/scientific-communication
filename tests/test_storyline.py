@@ -61,4 +61,54 @@ class StoryTests(unittest.TestCase):
     def test_no_miscellaneous_input_or_silent_precision_changes(self):
         self.runcli('--notes',self.p,bad=True);self.runcli('--beat','result',self.inventory()[4]['id'],bad=True)
         self.p.write_text('检测值 −0.60 V，未校正。',encoding='utf8');self.assertEqual(self.runcli('--full')['inventory'][0]['text'],'检测值 −0.60 V，未校正。')
+
+    def test_control_interpretation_outside_reorder_shows_both_neighbors(self):
+        tilted='The spot shifted 6 mm when the mount was tilted (Fig. 2a).'
+        control='With the mount clamped, restarting the motor produced no discernible spot displacement (Fig. 2b).'
+        claim='This result limits the restart explanation; it does not establish what caused the shift.'
+        self.p.write_text('\n\n'.join(['## Results',tilted,control,claim]))
+        old=self.p.read_bytes(); _,a,b,c=self.runcli()['inventory']
+        args=['--question','What does the clamped-mount control establish?','--order',b['id']+','+a['id']]
+        checks=self.runcli(*args)['order_preview']['reread_after_move']
+        self.assertEqual(len(checks),1); x=checks[0]
+        self.assertEqual((x['id'],x['literal'],x['outside_order_span'],x['neighbor_direction'],x['excerpt']),
+                         (c['id'],'This result',True,'previous',claim))
+        self.assertEqual((x['before']['id'],x['before']['excerpt']),(b['id'],control))
+        self.assertEqual((x['after']['id'],x['after']['excerpt']),(a['id'],tilted))
+        report=subprocess.check_output([sys.executable,'-B',str(SCRIPT),str(self.p),*args],text=True)
+        for value in ('outside the reordered span',control,tilted,claim,'only a reader can judge'):
+            self.assertIn(value,report)
+        self.assertEqual(self.p.read_bytes(),old)
+
+    def test_forward_context_outside_span_and_unchanged_forward_reference(self):
+        self.p.write_text('## Results\n\n如下所示，先辨认空白盘所用的条件。\n\n空白盘保持静置。\n\n倾斜盘上出现位移。')
+        _,lead,a,b=self.runcli()['inventory']
+        def ctx(order):
+            return self.runcli('--question','先读哪一项？','--order',','.join(p['id'] for p in order))['order_preview']['reread_after_move']
+        self.assertEqual(ctx([a,b]),[])
+        check,=ctx([b,a])
+        self.assertEqual((check['id'],check['literal'],check['outside_order_span'],check['neighbor_direction']),
+                         (lead['id'],'如下所示',True,'next'))
+        self.assertEqual((check['before']['id'],check['after']['id']),(a['id'],b['id']))
+        self.assertEqual(ctx([b,lead,a]),[])  # lead and its next passage travel together
+
+    def test_backward_context_noop_unchanged_pair_and_barriers(self):
+        self.p.write_text('## Results\n\nThe frame was tilted.\n\nA blank disk remained still.\n\nThis result concerns the blank only.')
+        _,a,b,c=self.runcli()['inventory']
+        def ctx(order):
+            return self.runcli('--question','What was controlled?','--order',','.join(p['id'] for p in order))['order_preview']['reread_after_move']
+        self.assertEqual(ctx([a,b,c]),[])
+        self.assertEqual(ctx([b,c,a]),[])  # phrase keeps its own previous passage
+        for barrier in ['## Separate task','| arm | displacement |']:
+            self.p.write_text(f'## Results\n\nTilt.\n\nClamp.\n\n{barrier}\n\nThis result concerns another comparison.')
+            m=self.runcli()['inventory']
+            self.assertEqual(ctx([m[2],m[1]]),[])
+
+    def test_directional_context_handles_readable_boundary_and_repeated_cue(self):
+        self.p.write_text('## Results\n\nThis result has limits. This result refers to one mount.\n\nThe frame was tilted.')
+        _,a,b=self.runcli()['inventory']
+        checks=self.runcli('--question','Which mount?','--order',b['id']+','+a['id'])['order_preview']['reread_after_move']
+        self.assertEqual(len(checks),1);self.assertFalse(checks[0]['outside_order_span'])
+        self.assertIsNone(checks[0]['before']);self.assertEqual(checks[0]['after']['id'],b['id'])
+
 if __name__=='__main__':unittest.main()
