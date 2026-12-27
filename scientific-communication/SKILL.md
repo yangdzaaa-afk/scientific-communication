@@ -19,6 +19,7 @@ For a clear, local wording fix, return the edit directly. For substantial work, 
 ## Select the relevant reference
 
 - Figure/plot/TOC/diagram layout, emphasis and reader testing: [visual-design.md](references/visual-design.md).
+- For conflicting written keys in one figure, compare the author’s source, delivered caption and optional SVG text layer using [figure-key-review.md](references/figure-key-review.md); inspect the render before inferring what marks actually convey.
 - For a point-by-point reviewer response and revised manuscript/SI, [verify the quoted revisions against the actual files](references/reviewer-response.md); check each requested change separately.
 - Manuscript, caption, scientific fact/quantity protection, author style: [writing-and-evidence.md](references/writing-and-evidence.md).
 - Slides, live explanations, accessible static fallback and cross-media relationships: [cross-format.md](references/cross-format.md).
