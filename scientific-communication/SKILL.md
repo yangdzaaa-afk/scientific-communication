@@ -24,7 +24,7 @@ For a clear, local wording fix, return the edit directly. For substantial work, 
 - For several kinds of checks across manuscript/SI/reply/figure materials, start with the selective [packet review](references/packet-review.md) and inspect the source locations it flags; scientific adequacy and layout need separate review.
 - For a point-by-point reviewer response and revised manuscript/SI, [verify the quoted revisions against the actual files](references/reviewer-response.md); check each requested change separately.
 - Manuscript, caption, scientific fact/quantity protection, author style: [writing-and-evidence.md](references/writing-and-evidence.md).
-- For a single cohort, interval, condition-specific metric or direct-copy CSV observation, skip the packet and [compare the selected quantitative evidence](references/quantitative-pairs.md); bind it to the intended population and condition, not just the number.
+- For [one reported quantity in two sources](references/quantitative-pairs.md), compare the same cohort, interval, condition-specific metric or direct-copy CSV cell. Deriving a result from one raw series? Read its data and definition directly.
 - For a whole manuscript’s reader question and argument, [build a source-pinned reverse outline and preview a reader path](references/storyline.md).
 - For explicit figure/table cross-references in manuscript/SI/caption files, use [manuscript-anchors.md](references/manuscript-anchors.md); article facts and layout still need separate inspection.
 - Slides, live explanations, accessible static fallback and cross-media relationships: [cross-format.md](references/cross-format.md).
