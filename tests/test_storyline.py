@@ -22,6 +22,21 @@ class StoryTests(unittest.TestCase):
         if bad:self.assertEqual(r.returncode,2,(r.stdout,r.stderr));self.assertFalse(r.stdout);return r.stderr
         self.assertEqual(r.returncode,0,r.stderr);return json.loads(r.stdout)
     def inventory(self):return self.runcli('--notes',self.n)['inventory']
+    def test_supplement_is_evidence_not_an_author_note_or_manuscript_move(self):
+        si=self.root/'support.md';si.write_text('## Timing\n\nAn exposure was missing.',encoding='utf8')
+        args=('--notes',self.n,'--si',si)
+        report=self.runcli(*args)
+        self.assertEqual([(f['source'],f['role']) for f in report['sources']],
+                         [('M','manuscript'),('N1.','author_note'),('S1.','supporting_information')])
+        point=report['inventory'][-1];self.assertEqual((point['source'],point['location']),('S1.','line 3'))
+        beat=self.runcli(*args,'--question','Coverage?','--quote','Actual record',point['id'],'An exposure was missing.')['reader_path'][0]
+        self.assertEqual(beat['selected_quote']['literal'],beat['text'])
+        self.assertIn('only contiguous manuscript prose',self.runcli(*args,'--question','Mix?','--order',
+                      report['inventory'][4]['id']+','+point['id'],bad=True))
+        self.assertIn('same physical source',self.runcli('--notes',si,'--si',si,bad=True))
+        si.write_text('## Timing\n\nA different exposure was missing.',encoding='utf8')
+        self.assertIn('stale',self.runcli(*args,'--question','Coverage?','--beat','Record',point['id'],bad=True))
+
     def test_reverse_outline_excerpts_and_locations(self):
         m=self.inventory();p=next(p for p in m if 'Conditioning reduced' in p['excerpt']);self.assertEqual(p['location'],'lines 9–10');self.assertEqual(p['section'],'Results');self.assertEqual(p['figure_mentions'],['Fig. 2']);self.assertEqual(m[-1]['source'],'N1.');self.assertEqual(m[-1]['section'],'[unclassified]')
     def test_paging_search_and_no_implicit_cropping(self):

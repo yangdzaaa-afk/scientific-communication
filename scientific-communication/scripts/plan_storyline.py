@@ -103,19 +103,22 @@ def snippets(text,size=125):
     return s if len(s)<=2*size+8 else s[:size]+' […] '+s[-size:]
 
 
-def inventory(paths):
+def inventory(paths, supplements=()):
     files=[];points=[];omitted=[];known=set()
-    for j,path in enumerate(paths):
+    inputs = [(path, 'M' if j == 0 else f'N{j}.', 'manuscript' if j == 0 else 'author_note')
+              for j, path in enumerate(paths)]
+    inputs.extend((path, f'S{j}.', 'supporting_information') for j,path in enumerate(supplements,1))
+    for path,prefix,role in inputs:
         st=path.stat()
         if not path.is_file() or st.st_size>LIMIT:raise ValueError('expected regular input <=16 MiB')
         fid=(st.st_dev,st.st_ino)
         if fid in known:raise ValueError('same physical source supplied twice')
         known.add(fid)
-        sf=path.suffix.lower();b=path.read_bytes();fh=digest(b);prefix='M' if j==0 else f'N{j}.'
+        sf=path.suffix.lower();b=path.read_bytes();fh=digest(b)
         if sf=='.docx':rows=raw_docx(b)
         elif sf in ('.md','.markdown','.txt'):rows=raw_text(b,sf)
         else:raise ValueError('supported inputs: ordinary DOCX, UTF-8 Markdown or text')
-        files.append(dict(source=prefix,file=str(path),sha256=fh))
+        files.append(dict(source=prefix,role=role,file=str(path),sha256=fh))
         group=0;heading='[unclassified]';n=0
         for kind,source,loc in rows:
             if kind=='barrier':
@@ -234,7 +237,7 @@ def outline(files,points,omitted,question,beats,order,full=False,section=None,fi
 
 
 def readable(r):
-    out=[r['scope']];out.extend(f"{f['source']} = {f['file']} | SHA-256 {f['sha256']}" for f in r['sources'])
+    out=[r['scope']];out.extend(f"{f['source']} ({f['role']}) = {f['file']} | SHA-256 {f['sha256']}" for f in r['sources'])
     if r['reader_question']:out.append('\nReader question: '+r['reader_question'])
     if 'window' in r:
         w=r['window'];out.append(f"Inventory: {w['shown']} shown of {w['matched']} matched, offset {w['offset']}" + (f"; continue with --offset {w['next_offset']}" if w['next_offset'] is not None else ''))
@@ -271,6 +274,7 @@ def readable(r):
 def main():
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument('manuscript',type=Path);a.add_argument('--notes',type=Path,action='append',default=[])
+    a.add_argument('--si',type=Path,action='append',default=[],help='supplied supporting manuscript/document; repeat for separate SI documents, never as author notes')
     a.add_argument('--question')
     a.add_argument('--beat',dest='beats',nargs=2,metavar=('ROLE','ID'),action='append',default=[])
     a.add_argument('--quote',dest='beats',nargs=3,metavar=('ROLE','ID','LITERAL'),action='append',
@@ -283,7 +287,7 @@ def main():
     a.add_argument('--json',action='store_true')
     args=a.parse_args()
     try:
-        files,points,omitted=inventory([args.manuscript]+args.notes)
+        files,points,omitted=inventory([args.manuscript]+args.notes,args.si)
         r=outline(files,points,omitted,args.question,args.beats,args.order,args.full,args.section,args.find,args.offset,args.limit)
         print(json.dumps(r,ensure_ascii=False,indent=2) if args.json else readable(r))
     except (ValueError,OSError,zipfile.BadZipFile,ET.ParseError,RuntimeError) as exc:
