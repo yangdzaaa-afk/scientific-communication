@@ -17,6 +17,12 @@ During revision preserve formulae and symbols, source values, measurement condit
 - Preserve qualifiers: in the measured conditions, tested range, particular sample, observed signal, hypothesis. Do not turn a tentative assignment into proof, correlated change into a causal mechanism, or a single material result into a universal claim.
 - For authorship/style, infer preferred syntax and terminology only from supplied or clearly authorized representative texts. Distinguish current instructions from a long-term personal preference. Do not intentionally degrade writing or try to evade AI-detection tools.
 
+## Give the author the passage
+
+Keep what the previous paragraph has already established in mind. A light edit can name the missing comparator in place; a substantive edit can change which comparison opens the paragraph. If the source gives the timing but not the cause, a useful last sentence can settle which event was dated rather than offer a mechanism. Return one fitting version unless alternatives are requested.
+
+For example, a synthetic log records a valve command at 10 s and first detectable flow at 14 s. If the preceding sentence describes the command sequence, continue: “The valve command was issued at 10 s; flow was first detected at 14 s.” If the reader is asking when collection can start: “Flow was first detected at 14 s, four seconds after the valve command.” The second version does not say the valve took four seconds to open. In a Chinese proposal, “拟分别记录指令发出和首次检出流量的时刻” is a plan; collaborators need both events named, not a completed measurement or a promised explanation. Preserve a precise sentence that already does its job.
+
 ## Concrete comparison
 
 With an explicit before/after claim record, compare claims by stable identity, not by the set of numbers present. For example, on a synthetic sample a measured yield 82% and FE 46% cannot be swapped even though the report still contains both numbers. A new table row/column order is fine if the sample/metric bindings are preserved. When the document layout alone does not prove identity, mark it unresolved rather than conclude equivalence. The optional script checks explicit ledgers only; verify actual document tables, captions and source artifacts separately with the user's native tools. When reviewing only, provide evidence and suggestions before any edit. Do not apply repairs silently.
