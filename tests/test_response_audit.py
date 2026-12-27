@@ -67,6 +67,18 @@ class ResponseAudit(unittest.TestCase):
         self.assertEqual([w["text"] for w in report["letter_warnings"] if "text" in w],
                          ["Response to the Editor","Response to Reviewer II"])
 
+    def test_collective_addressee_does_not_inherit_singular_identity(self):
+        main=self.txt("main.md","No repeat was conducted.")
+        for collective in ("Response to Reviewers 2 and 3", "## **Responses to the Reviewers**",
+                           "Reviewers 2 & 3"):
+            with self.subTest(collective=collective):
+                letter=self.txt("reply.md","Reviewer 1\nComment 1: Explain.\nResponse: We refer to the reviewers here.\nResponse to reviewers was handled separately.\n"+
+                                collective+"\nComment 2: Repeat?\nResponse: No.\nReviewer 4\nComment 1: Clarify.\nResponse: Done.")
+                report=self.check(letter,main)
+                self.assertEqual([i["reviewer"] for i in report["items"]],["1",None,"4"])
+                self.assertIn(collective,[w.get("text") for w in report["letter_warnings"]])
+                self.assertIn("Response to reviewers was handled separately.",report["items"][0]["response_text"])
+
     def test_cross_file_science_and_reviewer_identity(self):
         ms = docx(self.tmp/'revised.docx', p('Recorded at 0.60 V versus RHE.')+p('Technical repeats shared a coupon.')+p('Common text.')+p('Common text.'))
         old = self.txt('submitted.md', 'Technical repeats shared a coupon.\nRecorded at 0.06 V versus RHE.')

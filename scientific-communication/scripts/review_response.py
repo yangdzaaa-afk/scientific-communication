@@ -127,6 +127,17 @@ def source(path, *, docx_bytes=None):
 
 
 REVIEWER = re.compile(r"^(?:#{1,6}\s*)?(?:(?:Responses?\s+to\s+)?Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：.]?\s*$", re.I)
+# An explicitly addressed section closes the old recipient even when the new
+# address is collective or outside the supported single-number grammar. Only
+# REVIEWER captures an ID. A prose reference elsewhere is not a boundary.
+def addressed_section(heading):
+    m = re.match(r"^(?:Responses?\s+to\s+(?:the\s+)?)?(?:Reviewers?|Editors?)\b", heading, re.I)
+    if not m: return False
+    suffix = heading[m.end():].strip().rstrip(".:：")
+    tokens = re.split(r"[\s,&:：/()–—-]+", suffix)
+    return all(not t or re.fullmatch(r"#?[0-9]+|[A-Z][A-Za-z]*|(?i:and|to)", t) for t in tokens)
+
+
 COMMENT = re.compile(r"^(?:#{1,6}\s*)?(?:(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[,，:：./—–\-]\s*)?(?:Comment|Point|意见|问题)\s*#?\s*(\d+(?:\.\d+)*)\s*(?:[:：.)、]\s*(.*)|$)", re.I)
 RESPONSE = re.compile(r"^(?:#{1,6}\s*)?(?:Authors?'? response|Response|Reply|作者回复|回复|答复)\s*[:：]\s*(.*)$", re.I)
 INLINE = re.compile(r"^(?:#{1,6}\s*)?(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：]\s*(\S.*)$", re.I)
@@ -303,7 +314,7 @@ def audit(letter, docs):
                     "inline_response_count":0,
                     "ambiguous_inline":bool(AMBIGUOUS_LIST.match(inline[2]) or re.search(r"\b(?:Response|Reply)\s*:|回复\s*[:：]",inline[2],re.I))}
             items.append(item)
-        elif re.fullmatch(r"(?:(?:Responses?\s+to\s+)?(?:the\s+)?Editors?|(?:Responses?\s+to\s+)?Reviewer\s+#?[A-Za-z]+)\s*[:：.]?", heading, re.I) or re.match(r"^(?:#{1,6}\s*)?(?:(?:Responses?\s+to\s+)?Reviewer\s+(?:#?\d|[A-Z][:：.]|[A-Z]$)|审稿人\s*\S|(?:Comment|Point|意见|问题)\s*#?\s*\d)", heading, re.I):
+        elif addressed_section(heading) or re.fullmatch(r"(?:the\s+)?Editors?\s*[:：.]?|Reviewer\s+#?[A-Za-z]+\s*[:：.]?", heading, re.I) or re.match(r"^(?:#{1,6}\s*)?(?:(?:Responses?\s+to\s+)?Reviewer\s+(?:#?\d|[A-Z][:：.]|[A-Z]$)|审稿人\s*\S|(?:Comment|Point|意见|问题)\s*#?\s*\d)", heading, re.I):
             warnings.append({"letter_location":loc, "text":line,
                              "reason":"unsupported point/reviewer heading; inspect following blocks"})
             reviewer, item, responding = None, None, False
