@@ -48,6 +48,28 @@ class ContractTest(unittest.TestCase):
                     else:
                         self.assertTrue(proc.stdout.isascii())
 
+    def test_direct_condition_entry_requires_explicit_text_or_setting(self):
+        record = make()
+        for value, expected in (("", "invalid_record"), ("  ", "invalid_record"),
+                                ("not reported", "structurally_valid"), (0, "structurally_valid"),
+                                (False, "structurally_valid")):
+            with self.subTest(value=value):
+                record["claims"][0]["conditions"] = {"surface": value, "window": "K"}
+                self.assertEqual(c.report(record)["status"], expected)
+
+    def test_json_boolean_condition_is_not_a_numeric_setting(self):
+        before = make()
+        for old, new, changed in ((False, 0, True), (1, True, True),
+                                  ({"sequence": [True, 0]}, {"sequence": [1, False]}, True),
+                                  ({"reference": False, "lag": 0}, {"lag": 0.0, "reference": False}, False)):
+            with self.subTest(old=old, new=new):
+                before["claims"][0]["conditions"] = {"acquisition": old}
+                after = copy.deepcopy(before)
+                after["claims"][0]["conditions"]["acquisition"] = new
+                result = c.compare(before, after)
+                self.assertEqual(result["status"], "review_required" if changed else "no_protected_differences")
+                self.assertEqual([x["field"] for x in result["changes"]], ["conditions"] if changed else [])
+
     def test_identity_not_list_order(self):
         old=make(); new=copy.deepcopy(old);new['claims'].reverse()
         new['claims'][0]['value']=46

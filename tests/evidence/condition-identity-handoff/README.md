@@ -1,0 +1,5 @@
+# Condition identity across manuscript, figure and slide handoffs
+
+Two independent synthetic source-based tasks exposed false passes for declared blank condition values and boolean-versus-numeric settings. The limited contract correction rejects direct blank strings and preserves the distinct identities of true/false and numeric 1/0 recursively, without conflating equivalent numeric representations or interpreting free prose. Both ordinary handoffs still validate.
+
+The reproducible bundle contains original source cases, author copy, a plain title-only editable SVG and actual static render, baseline preimage and patch, and complete old/new records. Root independently repeated 18+15 actual CLI cases per version; all result JSON, command summaries and additional control ledgers match byte for byte. Current 22 contracts pass. No user data/desktop renderer or reader-comprehension claim. Only a transient profile path was normalized in the distribution log. Distribution SHA256: 09e95fec1cc22a301daf5a0c72ef6b96edcb214f9fba1764f527de87bb002853.

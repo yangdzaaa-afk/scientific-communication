@@ -63,6 +63,17 @@ def equal_value(a: Any, b: Any) -> bool:
     return type(a) is type(b) and a == b
 
 
+def equal_conditions(left: Any, right: Any) -> bool:
+    """Compare JSON settings without treating the boolean false/true as the number 0/1."""
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(equal_conditions(left[k], right[k]) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(equal_conditions(x, y) for x, y in zip(left, right))
+    return left == right
+
+
 def issues_for(doc: Any) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     def add(code: str, field: str, detail: str, severity: str = "error") -> None:
@@ -123,7 +134,9 @@ def issues_for(doc: Any) -> list[dict[str, str]]:
         if not nonblank(val.get("scope")):
             add("missing_scope", pos, "Record a scope/qualification instead of generalizing.")
         cond = val.get("conditions")
-        if not nonblank(cond) and not (isinstance(cond, dict) and bool(cond) and all(nonblank(k) and v is not None for k, v in cond.items())):
+        explicit_map = isinstance(cond, dict) and bool(cond) and all(
+            nonblank(k) and v is not None and (not isinstance(v, str) or nonblank(v)) for k, v in cond.items())
+        if not nonblank(cond) and not explicit_map:
             add("missing_conditions", pos, "State conditions or explicitly say they are not supplied.")
         if number_token(val.get("value")) is not None and not nonblank(val.get("unit")):
             add("missing_unit", pos, "A numeric value requires a unit or explicit dimensionless label.")
@@ -218,7 +231,14 @@ def compare(before: Any, after: Any) -> dict[str, Any]:
             continue
         for key in PROTECTED:
             old, new = b[ident].get(key), a[ident].get(key)
-            same = equal_value(old, new) if key == "value" else set(old) == set(new) if key == "evidence_ids" else old == new
+            if key == "value":
+                same = equal_value(old, new)
+            elif key == "conditions":
+                same = equal_conditions(old, new)
+            elif key == "evidence_ids":
+                same = set(old) == set(new)
+            else:
+                same = old == new
             if not same:
                 out["changes"].append({"claim_id": ident, "kind": "changed_field", "field": key, "before": old, "after": new})
     # A source with the same ID can have changed location/verification. Do not mask it.
