@@ -14,7 +14,8 @@ READ_ERRORS = (OSError, UnicodeError, ValueError, zipfile.BadZipFile, ParseError
 LIMITS = ("Text locations, not scientific approval. Quotation presence does not answer a reviewer; "
           "a figure number is not panel evidence. No render, data, journal policy or edit was verified.")
 UNASSESSED = ("No general manuscript/SI/caption comparison of sample counts, reported measurements or statistical uncertainty "
-              "(e.g., SD versus 95% CI). Inspect their original sources; a narrow reply-to-passage check is not that audit.")
+              "(e.g., SD versus 95% CI); a narrow reply check is not that audit. For one named result in two originals, "
+              "use the separate compare_measurements.py check; see references/quantitative-pairs.md.")
 SCOPES = {"anchors":"explicit numbered figure/table text references",
           "response":"explicit revision quotations and recognized reply statements against located passages; not reviewer adequacy",
           "keys":"explicit written marker meanings for one identified figure, not image interpretation"}

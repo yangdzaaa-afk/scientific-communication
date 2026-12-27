@@ -19,8 +19,9 @@ Skill 依据输入按需调用检查工具，并回到原文做科学与表达�
 | 审稿回复与修订稿核对 | 引文、明确非引文声明、修订前后文本与目标章节定位 | 区分新增加、原有、错置、未找到及需人工回查 |
 | 正文、SI 和图注联动 | 明文 Figure/Table 标识、S 命名空间、范围、重号、错引 | 文件及行段位置、候选冲突，不擅自重编号 |
 | 图内图例与图注一致性 | 作者给出的书面符号/颜色/形状定义、图注及可选 SVG 文字 | 定位标记含义、面板范围与反向绑定；不猜测图像含义 |
-| 定量口径与不确定性 | 按作者选定的群组、图面板或条件指标比较两份原文 | 定位样本数、区间类型、单位/条件差异；可比性不足则保留疑问 |
-| 修订后保留作者的原文修改决定 | [重读有稳定标识的 SVG 图注及 CSV 工作表指定单元格](scientific-communication/references/caption-revision.md)，或[复核 Word 主文书签段落](scientific-communication/references/word-bookmark-revision.md) | 同一提案仅生成当前预览；指向不同面板、文字或依赖变化则停下复核，暂缓不重复询问 |
+| “图 3b 的带是 SD 还是 CI？”“这个数属于对照那一组吗？” | [直接核对两份原文中指定图、群组或条件的表述](scientific-communication/references/quantitative-pairs.md)，不必先跑整套联查 | 给出原句与差异；若条件和值分属对比句两侧则不直接比数 |
+| “作图表里这行是否从原表照抄？” | [用原始 CSV 与作图 CSV 的同名带单位列、样本和条件键定位](scientific-communication/references/quantitative-pairs.md) | 只比较唯一匹配的指定观测；不拿原始行去验证均值、换算或模型输出 |
+| 修订后保留作者的原文修改决定 | [重读有稳定标识的 SVG 图注及 CSV 工作表指定单元格](scientific-communication/references/caption-revision.md)，或[复核 Word 主文书签段落](scientific-communication/references/word-bookmark-revision.md) | 用现稿及原先绑定的证据复核原提案和对应决定；同稿多项分列可预览、暂缓或须复核，不自动改稿 |
 | 证据与科学表述版本比较 | 显式证据台账的保护值与关联检查 | 针对已整理记录的变化清单 |
 
 ## 按需直接调用
@@ -35,10 +36,10 @@ python scientific-communication/scripts/review_packet.py \
   --si supplement.docx --captions captions.txt --reply response.docx
 ```
 
-**论文论证主线**（现稿与作者笔记）：
+**论文论证主线**（只需现稿；确有作者笔记时再加 `--notes notes.md`）：
 
 ```sh
-python scientific-communication/scripts/plan_storyline.py draft.docx --notes notes.md
+python scientific-communication/scripts/plan_storyline.py draft.docx
 ```
 
 **专项检查**：

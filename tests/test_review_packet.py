@@ -33,6 +33,16 @@ class PacketTests(unittest.TestCase):
         e,r=self.probe(self.all);self.assertEqual(e,0);self.assertEqual(r["status"],"no_flags_in_checked_subset")
         self.assertEqual(r["findings"],[]);self.assertEqual({k:v["state"] for k,v in r["coverage"].items()},dict.fromkeys(("response","keys","anchors"),"checked"))
         self.assertEqual(r["coverage"]["anchors"]["linked"],2);self.assertEqual(r["coverage"]["response"]["points"],1);self.assertEqual(r["coverage"]["keys"]["written_legend"]["delivered_keys"],2)
+    def test_clean_packet_can_still_need_a_named_quantitative_check(self):
+        self.put("trace.md","Figure 3b shows the standard deviation of the offset estimates.\n")
+        self.put("trace-cap.txt","Figure 3. (b) Shading shows a 95% confidence interval for the offset estimates.\n")
+        ec, packet = self.probe(["--main","trace.md","--captions","trace-cap.txt"])
+        self.assertEqual((ec, packet["status"], packet["findings"]), (0, "no_flags_in_checked_subset", []))
+        tool = SCRIPT.with_name("compare_measurements.py")
+        self.assertIn(tool.name, packet["not_assessed"])
+        r = subprocess.run([sys.executable, "-B", str(tool), "trace.md", "trace-cap.txt",
+                            "--band", "Figure 3b", "--json"], cwd=self.d, capture_output=True, text=True)
+        self.assertEqual((r.returncode, json.loads(r.stdout)["status"]), (2, "interval_descriptions_differ"))
     def test_mixed_defects_located_with_distinct_roles(self):
         self.put("received.md","Methods\nWe dried the ribbons briefly.\nResults\nTransmission was measured (Table 4).\n")
         self.put("si.md","Figure S6. Detector housing.\nThe ribbons were dried for 9 h.\n")
