@@ -1,0 +1,5 @@
+# Independent censored assay and calibration-limits review
+
+Two synthetic author workflows distinguish non-detection, detection below quantification, and measured values; and separate an in-range instrument estimate from an uncalibrated readout. Phosphorus method/aliquot identities, detection and quantification limits, and actual table cells are preserved. A scanner reading outside four supplied calibration standards does not by itself establish a pressure estimate or physical lower bound; the separate travel measurement remains in mm.
+
+An independently frozen source oracle and separate blind reader verified the actual PDFs and editable Markdown. Two deliberately incorrect PDFs (swapped sample concentrations and an unsupported pressure bound) failed cell-specific readback. The root replay reproduced 19 real checker CLI records, both PDFs, rendered pages and extracted text byte for byte using `sh run-all.sh --artifacts`; the bundled checker equals the current production checker. Archive SHA256: 3fb9fd82bd16d647f3744b0a558528a825704918914de734efdd8a65f238c94a. No runtime feature, dependency, or claim of real experimental validation.
