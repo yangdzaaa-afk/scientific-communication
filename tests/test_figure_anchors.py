@@ -53,6 +53,22 @@ class AnchorsTest(unittest.TestCase):
         self.assertEqual(r["linked_mentions"][0]["scope"],"parent_only")
         self.assertEqual(r["linked_mentions"][0]["panel_text"],"b")
 
+    def test_explicit_panel_set_binds_caption_letters_only_and_locates_unknown_member(self):
+        main=self.file("main.md","Counts appear in Figure 7(a,c).\nSee Figure 7(b–d).\nSee Figure 7(a,e).")
+        caps=self.file("caps.md","Figure 7. Two fields. (a) First. (b) Second. (c) Counts. (d) Area.")
+        r=self.call("--main",main,"--captions",caps,code=2)
+        self.assertEqual([(x["requested_panels"],x["scope"]) for x in r["linked_mentions"]],
+                         [(["a","c"],"caption_panel_labels_only"),(["b","c","d"],"caption_panel_labels_only")])
+        f,=r["findings"];self.assertEqual((f["code"],f["missing_panels"]),("panel_label_not_in_caption",["e"]))
+        self.assertEqual([(x["file"],x["location"]) for x in f["locations"]],[(main,"line 3"),(caps,"line 1")])
+
+    def test_panel_set_does_not_certify_prose_mixed_or_external_targets(self):
+        main=self.file("m.txt","See Figure 2(a,c).\nSee Figure 3(a,c).\nSee Figure 2(a,c) of Ref. 9.\nSee Figure 2(a,c)–4.\nSee Figure 2(a/c).\nSee Figure 2(a,c)e.")
+        caps=self.file("c.txt","Figure 2. Compare (a) to (b).\nFigure 3. (a) Start. (b) Middle. (c,d) Together.")
+        r=self.call("--main",main,"--captions",caps,code=2)
+        self.assertFalse(r["linked_mentions"])
+        self.assertCountEqual([f["code"] for f in r["findings"]],
+                              ["panel_inventory_unavailable"]*2+["other_or_external_namespace"]+["group_or_compound_label"]*3)
     def test_wrong_entity_not_matched_to_same_number(self):
         a=self.file("m.txt","The aperture map is given in Figure S4.")
         b=self.file("s.txt","Table S4. Measured widths.")

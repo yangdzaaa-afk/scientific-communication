@@ -118,6 +118,30 @@ def display(key):
 
 
 
+# Only a complete, explicit parenthesized panel list or ascending range.
+# Record letters, not an inferred number or a claim about actual artwork.
+def explicit_panels(after):
+    m = re.match(r"^\s*\(([^()]{3,80})\)", after)
+    if not m: return None
+    tokens=m[1].lower().strip()
+    if re.fullmatch(r"[a-z](?:\s*,\s*[a-z])+",tokens):
+        letters=[p.strip() for p in tokens.split(",")]
+    elif (bounds:=re.fullmatch(r"([a-z])\s*[-–—]\s*([a-z])",tokens)) and bounds[1]<bounds[2]:
+        letters=[chr(i) for i in range(ord(bounds[1]),ord(bounds[2])+1)]
+    else: return None
+    if len(set(letters))!=len(letters): return None
+    return m,letters
+
+
+def caption_panels(after):
+    # Only literal, sentence-delimited caption clauses in the same readable
+    # paragraph. No inference from "see (a)" inside prose, PDFs, or image pixels.
+    marks=re.findall(r"(?:^|[.:;。；：])\s*\(([^()]{1,40})\)\s+(?=\S)",after)
+    if any(not re.fullmatch(r"[A-Za-z]",x) for x in marks): return []
+    marks=[x.lower() for x in marks]
+    return marks if len(marks)>=2 and marks==list("abcdefghijklmnopqrstuvwxyz"[:len(marks)]) else []
+
+
 def explicit_list(after, first, marker, plural):
     """Bind only a same-namespace list of explicit whole parent labels.
 
@@ -221,6 +245,15 @@ def inventory(pairs, *, read_input=None):
                 hit = {"file":str(file),"location":loc,"label":display(key),"excerpt":excerpt}
                 if num["panel"]:
                     hit["panel_text"] = num["panel"].strip()
+                grouped=explicit_panels(after) if k=="Figure" and not num["panel"] else None
+                if grouped:
+                    sequence,letters=grouped
+                    hit.update(panel_text=sequence[0].strip(),requested_panels=letters)
+                    after=after[sequence.end():];end+=sequence.end()
+                    if (MORE.match(after) or RANGE_END.match(after) or EXPLICIT_END.match(after) or
+                            after.lstrip().startswith(("(", "（")) or (after and (after[0].isascii() and after[0].isalnum() or after[0]=="_"))):
+                        findings.append({**hit,"code":"group_or_compound_label"})
+                        continue
                 if EXTERNAL_BEFORE.search(before) or EXTERNAL_AFTER.match(after):
                     findings.append({**hit,"code":"other_or_external_namespace"})
                     continue
@@ -283,7 +316,7 @@ def inventory(pairs, *, read_input=None):
                         member=(k,family,n)
                         mentions.append((member,{**hit,"label":display(member),"via_list":line[m.start():end+listed["end"]]}))
                     continue
-                if MORE.match(after) or re.match(r"^\s*\(\s*[a-z]\s*[-–—,]", after, re.I) or plural:
+                if MORE.match(after) or re.match(r"^\s*[(（]\s*[a-z]\s*(?:[-–—,/&;，、]|and\b|to\b)", after, re.I) or plural:
                     findings.append({**hit,"code":"group_or_compound_label"})
                     continue
                 if role == "si" and not family and not main_here:
@@ -292,9 +325,11 @@ def inventory(pairs, *, read_input=None):
                 # An explicit caption-style delimiter or standalone label, at line/paragraph start.
                 at_start = not before.strip()
                 caption_head = at_start and (not after.strip() or re.match(r"^\s*(?:[：:。]|[.](?=\s|$)|[–—](?=\s|$))", after))
-                if caption_head and num["panel"]:
+                if caption_head and (num["panel"] or grouped):
                     findings.append({**hit,"code":"panel_declaration_requires_review"})
                 elif caption_head:
+                    panels=caption_panels(after) if k=="Figure" else []
+                    if panels: hit["caption_panels"]=panels
                     declarations[key].append(hit)
                 else:
                     mentions.append((key, hit))
@@ -305,6 +340,19 @@ def inventory(pairs, *, read_input=None):
     for key, hit in mentions:
         targets = declarations.get(key, ())
         if len(targets) == 1:
+            if "requested_panels" in hit:
+                cap=targets[0]; declared=cap.get("caption_panels",[])
+                target={k:cap[k] for k in ("file","location")}
+                if not declared:
+                    findings.append({**hit,"code":"panel_inventory_unavailable","locations":[hit,cap]})
+                elif any(panel not in declared for panel in hit["requested_panels"]):
+                    missing=[panel for panel in hit["requested_panels"] if panel not in declared]
+                    findings.append({**hit,"code":"panel_label_not_in_caption","missing_panels":missing,
+                                     "caption_panels":declared,"detail":"Requested "+", ".join(missing)+" not among explicit labels in this caption paragraph; inspect the full caption, artwork and source claim.",
+                                     "locations":[hit,cap]})
+                else:
+                    found.append({**hit,"target":target,"caption_panels":declared,"scope":"caption_panel_labels_only"})
+                continue
             found.append({**hit,"target":{k:targets[0][k] for k in ("file","location")},
                           "scope":"parent_only" if "panel_text" in hit else "label_only"})
         else:
@@ -322,14 +370,14 @@ def inventory(pairs, *, read_input=None):
     for issue in findings:
         code=issue["code"]
         category=("input_error" if code=="input_error" else "located_label_issue" if code in
-                  {"multiple_declarations","ambiguous_target","no_declaration_in_supplied_text"} else "manual_review")
+                  {"multiple_declarations","ambiguous_target","no_declaration_in_supplied_text","panel_label_not_in_caption"} else "manual_review")
         classes[category]=classes.get(category,0)+1
     return {"status":"input_error" if any(v["code"]=="input_error" for v in findings) else
             "review_required" if findings else "no_link_issue_in_scope","files":files,
             "declarations":[v for group in declarations.values() for v in group],
             "linked_mentions":found,"findings":findings,"counts_by_class":classes,
             "uncalled_declarations_in_scope":uncalled,"context_notes":context_notes,
-            "scope":"Explicit text labels only. Parent links do not verify panels, data, captions, actual objects, rendered appearance, or scientific support."}
+            "scope":"Explicit text labels only. Parent links do not verify panels. Explicit panel/caption label matches do not verify panel contents, data, actual objects, rendered appearance or scientific support."}
 
 
 def as_text(r):
