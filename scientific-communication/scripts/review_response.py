@@ -36,8 +36,13 @@ class Source:
         # Don't find "15 min" inside "115 min", "0.5" inside "10.5", or a word fragment.
         pre = r"(?<![\w.+−-])" if q[0].isdigit() else (r"(?<![A-Za-z0-9_])" if q[0].isascii() and q[0].isalpha() else "")
         post = r"(?![\w.])" if q[-1].isdigit() else (r"(?![A-Za-z0-9_])" if q[-1].isascii() and q[-1].isalpha() else "")
-        pattern = re.compile(pre + re.escape(q) + post)
-        return [loc for loc, txt in self.blocks if pattern.search(spaces(txt))]
+        # split/join in spaces() folds exactly the Unicode whitespace matched by
+        # \s+. Match the original paragraph instead of copying every paragraph
+        # for every quote. Its longest literal word is a necessary cheap filter.
+        words = q.split(" ")
+        needle = max(words, key=len)
+        pattern = re.compile(pre + r"\s+".join(map(re.escape, words)) + post)
+        return [loc for loc, txt in self.blocks if needle in txt and pattern.search(txt)]
 
 
 HEADINGS = {"abstract": "abstract", "introduction": "introduction", "methods": "methods",

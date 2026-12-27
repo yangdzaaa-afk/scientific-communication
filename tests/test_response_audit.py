@@ -54,6 +54,16 @@ class ResponseAudit(unittest.TestCase):
         self.assertEqual(report["items"][0]["checks"][0]["finding"],"located_no_before_copy")
         self.assertIn("unsupported",report["letter_warnings"][0]["reason"])
 
+    def test_quote_lookup_matches_ordinary_unicode_spacing_not_different_values_or_fragments(self):
+        # Keep literal case, lookarounds and original paragraph coordinates.
+        text="Methods\n\tA+B\u00a0was\u2003recorded.\n115 min\n−15 min\n15\tmin\nBETA alpha\nBeta alphabet\nBeta\u202falpha"
+        main=self.txt("main.txt",text)
+        letter=self.txt("reply.txt","Reviewer 1\n"+"\n".join(
+            "Comment "+str(i)+": Where?\nResponse: The revised manuscript now reads: “"+q+"”"
+            for i,q in enumerate(("A+B was recorded.","15 min","Beta alpha"),1)))
+        items=self.check(letter,main)["items"]
+        self.assertEqual([i["checks"][0]["locations"]["main_after"] for i in items],
+                         [["line 2"],["line 5"],["line 8"]])
     def test_reviewer_heading_wrappers_and_unidentified_addressees(self):
         main=self.txt("main.md","The mirror was realigned.")
         headings=["Reviewer 1","## **Response to Reviewer 2**","Response to the Editor",
