@@ -1,0 +1,5 @@
+# Independent Koutecky-Levich source and reporting review
+
+Two synthetic signed rotating-disk-electrode series, ten source jobs and eighteen archived result triplets were independently checked. At 0.65 V and 0.85 V vs RHE, pure branches support only synthetic-model values of 4.00 mA cm⁻² and 2.00 mA, respectively. Historical mixed-sign series yield arithmetically reproducible but physically unassigned kinetic magnitudes after folding the current; the final packet lacks matching triplets. Explicit same-sign four-point subsets have negative intercepts and a null kinetic field, not a missing report.
+
+The bundle includes both original signed data tables, ten inputs, 18 actual output triplets, an independent stdlib audit and bilingual author text. Root reran the full audit and matched the ledger byte for byte. Only a storage reference was removed; source and result bytes are unchanged. No figure rendered, actual experiment or software-runtime claim; no new dependency. Replay per REVIEW.md. Distribution SHA256: 5f1a6f42ffd8e6434a132fea5e7d123a967566e9275e66467d639359c9d5cdcd.
