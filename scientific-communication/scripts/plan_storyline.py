@@ -77,16 +77,10 @@ def raw_text(data, suffix):
 
 
 def raw_docx(data):
+    from word_parts import word_body, xml_part
     import io
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        members=[i for i in z.infolist() if i.filename=='word/document.xml']
-        if len(members)!=1 or members[0].file_size>LIMIT:
-            raise ValueError('expected a single bounded Word body')
-        xml=z.read(members[0])
-    if b'\0' in xml or re.search(br'<!\s*(?:DOCTYPE|ENTITY)\b',xml,re.I):
-        raise ValueError('unsupported Word XML declaration/encoding')
-    root=ET.fromstring(xml);body=root.find(W+'body')
-    if root.tag!=W+'document' or body is None:raise ValueError('missing Word body')
+        _, body = word_body(xml_part(z, 'word/document.xml'))
     result=[];pcount=0
     for i,node in enumerate(body,1):
         if node.tag==W+'sectPr':continue
