@@ -43,6 +43,39 @@ class ResponseAudit(unittest.TestCase):
         self.assertEqual(inputs, {p:p.read_bytes() for p in self.tmp.iterdir() if p.is_file()})
         return json.loads(result.stdout) if ok else result.stderr
 
+    def test_exact_points_match_full_items_without_searching_unselected_quotes(self):
+        from unittest.mock import patch
+        sys.path.insert(0, str(SCRIPT.parent))
+        try:
+            import review_response as rr
+        finally:
+            sys.path.pop(0)
+        after=self.txt("main.txt","Results\nThe head width was 18 mm.")
+        si=self.txt("si.txt","Methods\nFive tiles were read ten times each.")
+        names=[("2","1","Not requested."),("2","3","The head width was 18 mm."),
+               ("3","1","Five tiles were read ten times each."),("3","3.1","Another point.")]
+        letter=self.txt("reply.txt","\n".join(
+            f"Reviewer {r}\nComment {n}: Where?\nResponse: The revised "+("SI" if r=="3" else "manuscript")+f" now reads: “{q}”"
+            for r,n,q in names))
+        docs={"main_after":rr.source(after),"si_after":rr.source(si)}; src=rr.source(letter)
+        all_items=rr.audit(src,docs)["items"]; calls=[]; original=rr.Source.hits
+        def hit(instance,q):
+            calls.append(q)
+            return original(instance,q)
+        with patch.object(rr.Source,"hits",hit):
+            limited=rr.audit(src,docs,[("3","1"),("2","3")])
+        self.assertEqual(limited["items"],all_items[1:3])  # letter order, including locations
+        self.assertEqual(limited["selection"]["other_letter_items_not_checked"],2)
+        self.assertEqual(calls,[names[1][2]]*2+[names[2][2]]*2)
+        cli=self.check(letter,after,"--si-after",si,"--point","3","3.1")
+        self.assertEqual(cli["items"],all_items[3:])
+        for bad in [[("2","3-4")],[("II","3")],[("9","1")],[("2","3"),("2","3")]]:
+            with self.subTest(bad=bad),self.assertRaises(ValueError):rr.audit(src,docs,bad)
+        for extra in ("Reviewer 2\nComment 3: Duplicate.", "Response to Reviewers 2 and 3\nComment 3: Joint."):
+            ambiguous=rr.source(self.txt("ambiguous.txt",letter.read_text()+"\n"+extra))
+            with self.subTest(extra=extra),patch.object(rr.Source,"hits",side_effect=AssertionError),self.assertRaises(ValueError):
+                rr.audit(ambiguous,docs,[("2","3")])
+
     def test_response_to_reviewer_heading_keeps_numbered_points_separate(self):
         main=self.txt("main.txt","Each specimen contributed one paired change.")
         letter=docx(self.tmp/"reply.docx",p("Response to Reviewer 1")+p("Comment 1: Clarify the pairing.")+

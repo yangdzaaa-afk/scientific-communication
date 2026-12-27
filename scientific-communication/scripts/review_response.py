@@ -292,7 +292,7 @@ def statement_evidence(line, loc, docs):
     return evidence
 
 
-def audit(letter, docs):
+def audit(letter, docs, points=()):
     if letter.omitted:
         raise ValueError("response letter has unsupported Word content; supply a clean text copy")
     items, reviewer, item, responding = [], None, None, False
@@ -344,6 +344,20 @@ def audit(letter, docs):
             outside += 1
     if not items:
         raise ValueError("no explicit numbered Comment/Point/意见 and Response/回复 sections found")
+    # Resolve identity against the complete letter before limiting evidence searches.
+    wanted = set()
+    if points:
+        counts = Counter((i["reviewer"], i["comment"]) for i in items)
+        for reviewer_id, comment_id in points:
+            key = (reviewer_id, comment_id)
+            if not (re.fullmatch(r"[0-9]+", reviewer_id) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", comment_id)):
+                raise ValueError("--point needs one exact numeric reviewer and one numbered comment; no ranges")
+            if key in wanted:
+                raise ValueError("--point repeats a requested reviewer/comment pair")
+            if counts[key] != 1 or counts[None, comment_id]:
+                raise ValueError(f"Cannot uniquely select Reviewer {reviewer_id} / Comment {comment_id}: "
+                                 f"{counts[key]} exact and {counts[None, comment_id]} unassigned with this number. Inspect the letter.")
+            wanted.add(key)
     inline_labels = [i["reviewer"] for i in items if "inline_response_count" in i]
     repeated_inline = {label for label,n in Counter(inline_labels).items() if n > 1}
     seen = set()
@@ -363,6 +377,8 @@ def audit(letter, docs):
             item["review"] = "manual_block_alignment"
             del item["entered_response"]
             continue
+        if wanted and key not in wanted:
+            continue  # Never search manuscripts for an unrequested response.
         prev_line = ""
         for loc, line in lines:
             statements = statement_evidence(line, loc, docs)
@@ -382,16 +398,25 @@ def audit(letter, docs):
         item["review"] = ("missing_response" if not lines else
                           "check_quotations_and_answer" if item["checks"] else "manual_answer_review")
         del item["entered_response"]
+    point_count = len(items)
+    if wanted:
+        items = [i for i in items if (i["reviewer"], i["comment"]) in wanted]
     statement_note = ("Separately: explicit unquoted count/table assertions compared with scoped source tokens; "
                       if any(i.get("statement_evidence") for i in items) else "")
-    return {"scope": statement_note + "literal body-text quotation locations only; not scientific adequacy, "
+    report = {"scope": statement_note + "literal body-text quotation locations only; not scientific adequacy, "
             "journal compliance, correct paragraph placement or proof of an edit at that location",
             "unassigned_letter_blocks": outside, "letter_warnings": warnings, "omitted_blocks": {k:v.omitted for k,v in docs.items()},
             "items": items}
+    if wanted:
+        report["selection"] = {"requested": [list(k) for k in points],
+                               "other_letter_items_not_checked": point_count - len(items)}
+    return report
 
 
 def readable(report):
     out = [report["scope"], ""]
+    if "selection" in report:
+        out.append(f"Selected numbered points only; {report['selection']['other_letter_items_not_checked']} other letter items not checked.")
     for item in report["items"]:
         out += [f"Reviewer {item['reviewer'] or '?'} / Comment {item['comment']} ({item['letter_location']})",
                 item["comment_text"], "Response: " + (item["response_text"] or "[empty]"), item["review"]]
@@ -422,15 +447,17 @@ def main():
     parser.add_argument("letter", type=Path)
     for key in ("main-after", "main-before", "si-after", "si-before"):
         parser.add_argument("--" + key, type=Path)
+    parser.add_argument("--point", nargs=2, action="append", metavar=("REVIEWER","COMMENT"),
+                        help="Inspect only this exact numbered pair; repeat for another. Default: all points.")
     parser.add_argument("--json", action="store_true", help="machine-readable report; default is text")
     args = parser.parse_args()
     try:
-        docs = {k: source(v) for k,v in vars(args).items() if k not in ("json","letter") and v}
+        docs = {k: source(v) for k,v in vars(args).items() if k not in ("json","letter","point") and v}
         if not any(k.endswith("_after") for k in docs):
             raise ValueError("a revised manuscript or SI is required")
         if any(k.endswith("_before") and k.replace("_before","_after") not in docs for k in docs):
             raise ValueError("a before copy needs its matching after file")
-        report = audit(source(args.letter), docs)
+        report = audit(source(args.letter), docs, args.point)
         print(json.dumps(report, ensure_ascii=True, indent=2) if args.json else readable(report))
     except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError) as exc:
         print(f"Response audit unavailable: {exc}", file=sys.stderr)
