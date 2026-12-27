@@ -19,6 +19,7 @@ Skill 依据输入按需调用检查工具，并回到原文做科学与表达�
 | 审稿回复与修订稿核对 | 引文、明确非引文声明、修订前后文本与目标章节定位 | 区分新增加、原有、错置、未找到及需人工回查 |
 | 正文、SI 和图注联动 | 明文 Figure/Table 标识、S 命名空间、范围、重号、错引 | 文件及行段位置、候选冲突，不擅自重编号 |
 | 图内图例与图注一致性 | 作者给出的书面符号/颜色/形状定义、图注及可选 SVG 文字 | 定位标记含义、面板范围与反向绑定；不猜测图像含义 |
+| 定量口径与不确定性 | 按作者选定的群组、图面板或条件指标比较两份原文 | 定位样本数、区间类型、单位/条件差异；可比性不足则保留疑问 |
 | 证据与科学表述版本比较 | 显式证据台账的保护值与关联检查 | 针对已整理记录的变化清单 |
 
 ## 按需直接调用
@@ -45,10 +46,11 @@ python scientific-communication/scripts/plan_storyline.py draft.docx --notes not
 python scientific-communication/scripts/review_response.py reply.docx --main-after revised.docx --main-before submitted.docx --si-after revised-SI.docx --si-before submitted-SI.docx
 python scientific-communication/scripts/audit_figure_anchors.py --main manuscript.md --si supplement.docx --captions captions.txt
 python scientific-communication/scripts/check_figure_key.py --source source-excerpt.txt --caption delivered-caption.txt --legend-svg figure.svg
+python scientific-communication/scripts/compare_measurements.py main.md si.docx --cohort "distinct held-out slates"
 python scientific-communication/scripts/check_communication.py compare before.json after.json
 ```
 
-可用 `--help` 查看各工具支持的参数；按需查阅 [联合审查](scientific-communication/references/packet-review.md)、[论证主线](scientific-communication/references/storyline.md)、[审稿回复](scientific-communication/references/reviewer-response.md)、[论文图表引用](scientific-communication/references/manuscript-anchors.md)、[图例语义](scientific-communication/references/figure-key-review.md) 或 [证据台账](scientific-communication/references/contract.md)。
+可用 `--help` 查看各工具支持的参数；按需查阅 [联合审查](scientific-communication/references/packet-review.md)、[论证主线](scientific-communication/references/storyline.md)、[审稿回复](scientific-communication/references/reviewer-response.md)、[论文图表引用](scientific-communication/references/manuscript-anchors.md)、[图例语义](scientific-communication/references/figure-key-review.md) 、[选定定量比较](scientific-communication/references/quantitative-pairs.md) 或 [证据台账](scientific-communication/references/contract.md)。
 
 ## 实际验收示例（合成研究材料）
 
@@ -70,4 +72,3 @@ python scientific-communication/scripts/review_packet.py --help
 ## 能力边界
 
 本 Skill 不从图像猜测缺失数据、因果关系或真实图例含义，不替作者决定科学结论，不改未经授权的文件，不以 AI 检测分数为目标。普通 DOCX 文本、Markdown 和明确书面图例具有可定位的检查边界；复杂 Word 对象、原始实验数据、图像阅读、统计充分性、期刊最新政策及真正的 Office/Origin 编辑行为仍需要相应工具或独立核查。实际渲染和代理盲读不等于人类阅读研究。
-
