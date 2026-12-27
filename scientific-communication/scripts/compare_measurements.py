@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compare selected, source-located quantitative statements; never choose the correct value."""
-import argparse, hashlib, json, re, sys, zipfile
+import argparse, csv, hashlib, io, json, re, sys, zipfile
 from decimal import Decimal
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
@@ -115,8 +115,72 @@ def evidence(p,mode,sub,unit,cond,at,target):
                 matched+=1
                 if len(hits)<8:hits.append(e)
     return dict(file=str(p),sha256=sha,condition=cond,at=at,evidence=hits,evidence_count=matched,other_contexts_count=unselected,other_context_examples=other,omitted_blocks=omitted)
+def csv_evidence(p, field, where):
+    if p.suffix.lower()!='.csv' or not p.is_file() or p.stat().st_size>LIMIT:
+        raise ValueError(f'{p}: expected a UTF-8 CSV no larger than 16 MiB')
+    data=p.read_bytes()
+    txt=data.decode('utf-8-sig')
+    if '\0' in txt:raise ValueError(f'{p}: binary CSV')
+    reader=csv.reader(io.StringIO(txt,newline=''),strict=True)
+    out=dict(file=str(p),sha256=hashlib.sha256(data).hexdigest(),columns={},evidence=[],evidence_count=0,
+             other_context_examples=[],omitted_blocks=[])
+    try:
+        head=next(reader,[])
+        for name in [*where,field]:
+            if head.count(name)!=1:
+                out['binding_issue']=f'Expected exactly one column {name!r}; found {head.count(name)}.'
+                return out
+            out['columns'][name]=head.index(name)+1
+        indices=[(out['columns'][k]-1,v) for k,v in where.items()]
+        col=out['columns'][field]-1
+        for record,row in enumerate(reader,2):
+            end=reader.line_num
+            if not row:continue
+            if len(row)!=len(head):raise ValueError(f'{p}: row ending on line {end} has {len(row)} fields, expected {len(head)}')
+            if any(row[i]!=v for i,v in indices):continue
+            out['evidence_count']+=1
+            if len(out['evidence'])<4:
+                # line_num is the last physical line, including for quoted multiline records.
+                literal=row[col]
+                key=', '.join(f'{k}={v!r}' for k,v in where.items())
+                out['evidence'].append(dict(location=f'CSV record {record} (ends on line {end}), column {col+1}',
+                                            quote=f'{key}: {field} = {literal!r}',literal=literal))
+    except csv.Error as exc:
+        raise ValueError(f'{p}: invalid or unsupported CSV near line {reader.line_num}: {exc}') from exc
+    return out
+
+
+def compare_cells(a):
+    if any(x is not None for x in (a.condition,a.right_condition,a.left_at,a.right_at,a.unit)):
+        raise ValueError('--cell uses the unit printed in the shared header and exact --where fields, not prose selectors')
+    hdr=re.fullmatch(r'(\S[^\r\n]*?)\s+(?:\[([^\[\]\r\n]+)\]|\(([^()\r\n]+)\))',a.cell)
+    if not hdr or not (hdr[2] or hdr[3]).strip():
+        raise ValueError('--cell needs the same literal quantity header with its unit in brackets or parentheses')
+    where=dict(a.where)
+    if not where or len(where)!=len(a.where) or a.cell in where or not all(k.strip() and v.strip() for k,v in where.items()):
+        raise ValueError('select at least one distinct, nonempty --where KEY VALUE, not the measured column')
+    sources=[csv_evidence(p,a.cell,where) for p in (a.left,a.right)]
+    r=dict(selection=dict(mode='cell',column=a.cell,where=where),sources=sources,compared=False,differences=[],
+           scope='Only the selected printed cells and literal keys. No inference of data identity, other conditions, processing, provenance or scientific correctness; no source edits.')
+    def finish(status,action):return dict(r,status=status,next=action)
+    if any('binding_issue' in s for s in sources):
+        return finish('column_not_bound','Inspect the exact column names, units and data dictionary. Do not substitute a similarly named field.')
+    if any(s['evidence_count']!=1 for s in sources):
+        return finish('row_not_unique_or_absent','The selected keys must identify exactly one row in each file. Check the observation/condition keys; never take the first matching row.')
+    cells=[s['evidence'][0]['literal'] for s in sources]
+    if not all(re.fullmatch(NUMBER,c.strip()) for c in cells):
+        return finish('cell_not_numeric','A unique selected cell is not a plain decimal scalar. Do not replace a blank, bound or missing token with zero.')
+    r['compared']=True
+    if Decimal(cells[0].strip().replace('−','-'))!=Decimal(cells[1].strip().replace('−','-')):
+        r['differences'].append(dict(field='selected_cell',left=cells[0],right=cells[1]))
+        return finish('selected_cells_differ','Check the declared row-to-figure mapping and any documented transformation before revising a claim. Neither file is automatically correct.')
+    return finish('selected_cells_match','The selected numeric cells match on the declared keys; this is not validation of the whole figure or analysis.')
+
+
 def analyze(a):
     if a.left.samefile(a.right):raise ValueError('provide two distinct physical inputs')
+    if a.cell is not None:return compare_cells(a)
+    if a.where:raise ValueError('--where is only for --cell')
     mode='cohort' if a.cohort else ('band' if a.band else 'metric');subject=a.cohort or a.band or a.metric
     if not subject or not subject.strip():raise ValueError('empty comparison subject')
     if a.unit is not None and not a.unit.strip():raise ValueError('empty unit')
@@ -164,6 +228,8 @@ def analyze(a):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('left',type=Path);p.add_argument('right',type=Path)
     g=p.add_mutually_exclusive_group(required=True);g.add_argument('--cohort',help='exact counted noun phrase');g.add_argument('--band',help='single figure/panel, e.g. Figure 5b');g.add_argument('--metric',help='exact metric phrase')
+    g.add_argument('--cell',help='one shared, unit-labeled measurement column in two UTF-8 CSV files')
+    p.add_argument('--where',nargs=2,action='append',default=[],metavar=('KEY','VALUE'),help='literal CSV row key; repeat for specimen and condition')
     p.add_argument('--condition',help='literal result condition in both clauses; required for scalar comparison');p.add_argument('--right-condition',help='separate right condition, not equivalent');p.add_argument('--unit',help='written scalar unit; no conversion');p.add_argument('--left-at');p.add_argument('--right-at');p.add_argument('--json',action='store_true')
     a=p.parse_args(argv)
     try:r=analyze(a)
@@ -173,6 +239,8 @@ def main(argv=None):
         print(r['status']+' | '+r['next'])
         for x in r['sources']:
             print(x['file'])
+            if x.get('binding_issue'):print('  '+x['binding_issue']+' Row selection not attempted.')
+            elif a.cell is not None:print('  Selected rows: '+str(x['evidence_count']))
             for e in x['evidence'][:4]:print('  '+e['location']+': '+e['quote'])
             if not x['evidence']:
                 for e in x['other_context_examples']:print('  Other context, not compared — '+e['location']+': '+e['quote'])
@@ -180,5 +248,5 @@ def main(argv=None):
             if x['omitted_blocks']:print('  Omitted blocks: '+str(len(x['omitted_blocks'])))
         for d in r['differences']:print('  '+d['field']+': '+str(d['left'])+' | '+str(d['right']))
         print(r['scope'])
-    return 0 if r['status'] in ('selected_descriptions_match','selected_numbers_match') else 2
+    return 0 if r['status'] in ('selected_descriptions_match','selected_numbers_match','selected_cells_match') else 2
 if __name__=='__main__':sys.exit(main())

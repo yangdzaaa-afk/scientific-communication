@@ -86,4 +86,56 @@ class Pairs(unittest.TestCase):
         v=self.go('\n'.join(['We had 2 shells.']*17),'We had 2 shells.','--cohort','shells')
         self.assertEqual(v['sources'][0]['evidence_count'],17);self.assertEqual(len(v['sources'][0]['evidence']),8)
         self.assertFalse(v['compared'])
+class SourceCells(unittest.TestCase):
+    field='crease depth [mm]'
+    lhs='strip,press,crease depth [mm]\n07,single,0.18\n07,double,0.46\n08,single,0.32\n08,double,0.32\n'
+    chart='press,crease depth [mm],strip\ndouble,0.18,07\nsingle,0.46,07\ndouble,0.32,08\nsingle,0.32,08\n'
+    selection=['--cell',field,'--where','strip','07','--where','press','double']
+    def runpair(self,right=None,*,left=None,args=None,parse=True):
+        with tempfile.TemporaryDirectory() as d:
+            a,b=Path(d)/'acq.csv',Path(d)/'export.csv'
+            a.write_bytes((self.lhs if left is None else left).encode());b.write_bytes((self.chart if right is None else right).encode())
+            orig=[p.read_bytes() for p in (a,b)]
+            q=subprocess.run([sys.executable,'-B',str(SCRIPT),str(a),str(b),*(self.selection if args is None else args),'--json'],text=True,capture_output=True)
+            self.assertEqual(orig,[p.read_bytes() for p in (a,b)])
+            if not parse:
+                self.assertEqual(q.returncode,2);self.assertFalse(q.stdout);return q.stderr
+            v=json.loads(q.stdout)
+            self.assertEqual([hashlib.sha256(b).hexdigest() for b in orig],[i['sha256'] for i in v['sources']])
+            self.assertEqual(q.returncode,0 if v['status']=='selected_cells_match' else 2)
+            return v
+    def test_misbound_condition_despite_identical_aggregate(self):
+        v=self.runpair();self.assertEqual(v['status'],'selected_cells_differ')
+        self.assertEqual(v['differences'],[dict(field='selected_cell',left='0.46',right='0.18')])
+        a,b=v['sources'];self.assertEqual([x['evidence'][0]['location'] for x in (a,b)],
+            ['CSV record 3 (ends on line 3), column 3','CSV record 2 (ends on line 2), column 2'])
+        self.assertEqual(v['selection']['where'],{'strip':'07','press':'double'})
+    def test_reorder_distinct_from_swap_and_equal_other_rows_not_a_find(self):
+        correct=self.chart.replace('double,0.18,07','double,4.60E-1,07').replace('single,0.46,07','single,0.18,07')
+        self.assertEqual(self.runpair(correct)['status'],'selected_cells_match')
+        self.assertEqual(self.runpair(args=['--cell',self.field,'--where','strip','08','--where','press','double'])['status'],'selected_cells_match')
+    def test_absent_duplicate_and_underspecified_key_do_not_compare(self):
+        for right,args,counts in [
+            (self.chart.replace('double,0.18,07','double,0.46,7'),self.selection,[1,0]),
+            (self.chart+'double,0.18,07\n',self.selection,[1,2]),
+            (self.chart,['--cell',self.field,'--where','strip','07'],[2,2])]:
+            v=self.runpair(right,args=args);self.assertEqual(v['status'],'row_not_unique_or_absent')
+            self.assertFalse(v['compared']);self.assertEqual(counts,[x['evidence_count'] for x in v['sources']])
+    def test_header_unit_and_structural_identity_must_be_bound(self):
+        for h in ['crease depth [cm]','crease depth [mm],crease depth [mm]','other quantity [mm]']:
+            v=self.runpair(self.chart.replace(self.field,h));self.assertEqual(v['status'],'column_not_bound');self.assertFalse(v['compared'])
+    def test_unmeasured_censored_and_nonnumeric_are_not_zero(self):
+        for v in ('','NA','<0.18','±0.18','0.18 mm','NaN'):
+            q=self.runpair(self.chart.replace('double,0.18,07','double,'+v+',07'))
+            self.assertFalse(q['compared']);self.assertEqual(q['status'],'cell_not_numeric')
+    def test_bom_quoted_key_and_multiline_location(self):
+        a='\ufeffstrip,press,crease depth [mm]\r\n"07,\nblue",double,−0.125\r\n'
+        b='crease depth [mm],strip,press\n-1.25E-1,"07,\nblue",double\n'
+        v=self.runpair(b,left=a,args=['--cell',self.field,'--where','strip','07,\nblue','--where','press','double'])
+        self.assertEqual(v['status'],'selected_cells_match');self.assertIn('ends on line 3',v['sources'][0]['evidence'][0]['location'])
+    def test_reject_malformed_rows_and_mixed_selector_modes(self):
+        self.assertIn('expected 3',self.runpair(self.chart+'extra,row\n',parse=False))
+        for args in [self.selection+['--unit','mm'],self.selection+['--where','strip','07'],['--cell','depth','--where','strip','07'],['--cell',self.field],['--metric','x','--unit','mm','--where','strip','07']]:
+            self.assertTrue(self.runpair(args=args,parse=False))
+
 if __name__=='__main__':unittest.main()
