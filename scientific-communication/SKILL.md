@@ -19,6 +19,7 @@ For a clear, local wording fix, return the edit directly. For substantial work, 
 ## Select the relevant reference
 
 - Figure/plot/TOC/diagram layout, emphasis and reader testing: [visual-design.md](references/visual-design.md).
+- For a point-by-point reviewer response and revised manuscript/SI, [verify the quoted revisions against the actual files](references/reviewer-response.md); check each requested change separately.
 - Manuscript, caption, scientific fact/quantity protection, author style: [writing-and-evidence.md](references/writing-and-evidence.md).
 - Slides, live explanations, accessible static fallback and cross-media relationships: [cross-format.md](references/cross-format.md).
 - Source studies, implementation ideas and their limits: [research-basis.md](references/research-basis.md). Read it when a proposed rule is disputed or a design trade-off needs justification; do not load the whole research corpus for each request.

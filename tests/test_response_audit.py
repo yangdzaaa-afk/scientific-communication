@@ -1,0 +1,103 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from xml.sax.saxutils import escape
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scientific-communication/scripts/review_response.py"
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+def p(s):
+    return "<w:p><w:r><w:t>" + escape(s) + "</w:t></w:r></w:p>"
+
+
+def docx(file, body):
+    # Minimal real OPC package; document relationships do not reference external resources.
+    with ZipFile(file, "w") as z:
+        z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/document.xml", '<w:document xmlns:w="'+W+'"><w:body>'+body+'</w:body></w:document>')
+    return file
+
+
+class ResponseAudit(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def txt(self, name, body):
+        path = self.tmp / name
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def check(self, letter, after, *args, ok=True):
+        inputs = {p:p.read_bytes() for p in self.tmp.iterdir() if p.is_file()}
+        result = subprocess.run([sys.executable, str(SCRIPT), str(letter), "--main-after", str(after), "--json", *map(str,args)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0 if ok else 2, result.stderr)
+        self.assertEqual(inputs, {p:p.read_bytes() for p in self.tmp.iterdir() if p.is_file()})
+        return json.loads(result.stdout) if ok else result.stderr
+
+    def test_cross_file_science_and_reviewer_identity(self):
+        ms = docx(self.tmp/'revised.docx', p('Recorded at 0.60 V versus RHE.')+p('Technical repeats shared a coupon.')+p('Common text.')+p('Common text.'))
+        old = self.txt('submitted.md', 'Technical repeats shared a coupon.\nRecorded at 0.06 V versus RHE.')
+        si = docx(self.tmp/'SI.docx', '<w:tbl><w:tr><w:tc>'+p('The independent unit was the coupon.')+'</w:tc></w:tr></w:tbl>')
+        lines = ['Reviewer 1','Comment 1: Give the potential and reference.','Response: We revised the manuscript to read: “Recorded at 0.60 V versus RHE.”','Comment 2: Clarify repeats.','Response: The revised manuscript now reads:','“Technical repeats shared a coupon.”','Comment 3: State the independent unit in the main text.','Response: We have added this sentence to the manuscript: “The independent unit was the coupon.”','Reviewer 2','Comment 1: State the independent unit in the SI.','Response: The revised SI now reads: “The independent unit was the coupon.”','Comment 2: Explain the outlier.','Response: We cannot exclude fixture drift.','Comment 3: Include raw calibration.','Comment 4: Clarify duplicate wording.','Response: We updated the manuscript to read: “Common text.”']
+        reply = docx(self.tmp/'letter.docx', ''.join(p(s) for s in lines))
+        rep = self.check(reply,ms,'--main-before',old,'--si-after',si)
+        items = rep['items']
+        self.assertEqual([(i['reviewer'],i['comment']) for i in items],[('1','1'),('1','2'),('1','3'),('2','1'),('2','2'),('2','3'),('2','4')])
+        self.assertEqual([c['finding'] for i in items for c in i['checks']],['located_after_only','already_in_before','only_in_other_revised_file','located_no_before_copy','multiple_target_locations'])
+        self.assertEqual(items[2]['checks'][0]['locations'],{'si_after':['body paragraph 1']})
+        self.assertEqual([i['review'] for i in items[4:6]],['manual_answer_review','missing_response'])
+
+    def test_chinese_and_fail_closed_cues(self):
+        after = self.txt('正文.txt','峰值位于 0.60 V。\n115 min\n−15 min')
+        reply = self.txt('答复.txt','审稿人 1\n意见 1：说明电位。\n回复：我们已将正文修改为：“峰值位于 0.60 V。”\n意见 2：补充说明。\n回复：我们计划将正文修改为：“峰值位于 0.60 V。”\n意见 3：修改时间。\n回复：We updated the manuscript to read: “15 min”\n意见 4：说明区别。\n回复：We have not revised the manuscript to read: “115 min”\n意见 5：列出之前的句子。\n回复：The original manuscript states: “115 min”\n意见 6：修订两文件。\n回复：We revised the manuscript and SI to read: “115 min”\n意见 7：写进附件。\n回复：The revised SI now reads: “Timing.”')
+        a = self.check(reply,after)['items']
+        self.assertEqual(a[0]['checks'][0]['finding'],'located_no_before_copy')
+        self.assertEqual(a[2]['checks'][0]['finding'],'not_located_in_target')
+        for j in (1,3,4,5):
+            self.assertEqual(a[j]['checks'],[])
+            self.assertTrue(a[j]['unclassified_quotes'])
+        self.assertEqual(a[6]['checks'][0]['finding'],'target_not_supplied')
+
+    def test_decimal_point_ids_and_ambiguous_headings_are_not_silently_merged(self):
+        ms=self.txt('revised.txt','Some text.')
+        reply=self.txt('reply.txt','Reviewer 1\nComment 2.1: Explain.\nResponse: Clarified.\nComment 2.2: Detail.\nResponse: Retained.\nReviewer A\nComment 2.2: Retest?\nResponse: No changes.\nComment 2.2: Repeated number.\nResponse: Later.')
+        rep=self.check(reply,ms)
+        self.assertEqual([(item['reviewer'],item['comment']) for item in rep['items']],
+                         [('1','2.1'),('1','2.2'),(None,'2.2'),(None,'2.2')])
+        self.assertEqual(len(rep['letter_warnings']),3)
+        self.assertEqual(rep['items'][1]['response_text'],'Retained.')
+
+    def test_literal_hit_can_be_in_the_wrong_section(self):
+        ms=docx(self.tmp/'revised.docx',p('Methods')+p('Recorded in triplicate.')+p('Discussion')+p('The test order was fixed.'))
+        letter=self.txt('reply.txt','Reviewer 1\nComment 1: Put the test order in Methods.\nResponse: We revised the Methods section of the manuscript to read: “The test order was fixed.”\nComment 2: Identify repeats in Methods.\nResponse: We revised the Methods section of the manuscript to read: “Recorded in triplicate.”')
+        a=self.check(letter,ms)['items']
+        self.assertEqual(a[0]['checks'][0]['section_evidence']['check'],'different_heading_check_location')
+        self.assertEqual(a[1]['checks'][0]['section_evidence']['check'],'matching_heading')
+        self.assertEqual(a[0]['checks'][0]['section_evidence']['nearest_preceding_heading']['body paragraph 4']['location'],'body paragraph 3')
+        self.assertIn('Methods section',a[0]['response_text'])
+
+    def test_unsupported_word_content_and_uncertainty(self):
+        hidden='<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Unpublished note.</w:t></w:r></w:p>'
+        rich='<w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p>'
+        old=docx(self.tmp/'before.docx',hidden)
+        new=docx(self.tmp/'after.docx',rich+p('Visible text.'))
+        l=self.txt('letter.txt','Reviewer 1, Comment 1: Clarify.\nResponse: We revised the manuscript to read: “Visible text.”\nComment 2: Does the number occur?\nResponse: The revised manuscript now reads: “2”')
+        a=self.check(l,new,'--main-before',old)
+        self.assertEqual(a['omitted_blocks'],{'main_after':1,'main_before':1})
+        self.assertEqual([i['checks'][0]['finding'] for i in a['items']],['located_before_incomplete','target_text_incomplete'])
+        self.assertIn('clean text copy', self.check(old,new,ok=False))
+        plain=self.txt('free.txt','We appreciate your feedback.')
+        self.assertIn('no explicit', self.check(plain,new,ok=False))
+
+
+if __name__ == '__main__':
+    unittest.main()
