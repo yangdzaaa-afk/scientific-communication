@@ -36,6 +36,10 @@ class Source:
         # Don't find "15 min" inside "115 min", "0.5" inside "10.5", or a word fragment.
         pre = r"(?<![\w.+−-])" if q[0].isdigit() else (r"(?<![A-Za-z0-9_])" if q[0].isascii() and q[0].isalpha() else "")
         post = r"(?![\w.])" if q[-1].isdigit() else (r"(?![A-Za-z0-9_])" if q[-1].isascii() and q[-1].isalpha() else "")
+        # A worded quotation may omit its sentence's final stop. Do not match
+        # a prefix of 24.5, 24.A or dotted numbering, or loosen bare tokens.
+        if q[-1].isdigit() and " " in q and any(ch.isalpha() for ch in q):
+            post = r"""(?!\w|\.(?!["'”’)\]]*(?:\s*\Z|\s+[^\W\d_])))"""
         # split/join in spaces() folds exactly the Unicode whitespace matched by
         # \s+. Match the original paragraph instead of copying every paragraph
         # for every quote. Its longest literal word is a necessary cheap filter.

@@ -64,6 +64,34 @@ class ResponseAudit(unittest.TestCase):
         items=self.check(letter,main)["items"]
         self.assertEqual([i["checks"][0]["locations"]["main_after"] for i in items],
                          [["line 2"],["line 5"],["line 8"]])
+    def test_numbered_prose_quote_with_a_sentence_period_stays_in_the_manuscript(self):
+        q="The final sample count was 24"
+        letter=docx(self.tmp/"reply.docx",p("Reviewer 1")+p("Comment 1: State the final count.")+
+                    p('Response: The revised manuscript now reads: “'+q+'”'))
+        before=docx(self.tmp/"before.docx",p("Results")+p(q[:-2]+"19."))
+        main=docx(self.tmp/"main.docx",p("Results")+p(q+"."))
+        si=docx(self.tmp/"si.docx",p("Methods")+p(q+" in the calibration subset."))
+        def finding():
+            return self.check(letter,main,"--main-before",before,"--si-after",si)["items"][0]["checks"][0]
+        for suffix in (".", ".  ", ". Next, we checked the IDs.", ".”"):
+            with self.subTest(suffix=suffix):
+                docx(main,p("Results")+p(q+suffix))
+                got=finding()
+                self.assertEqual(got["finding"],"located_after_only")
+                self.assertEqual(got["locations"],{"main_after":["body paragraph 2"],"si_after":["body paragraph 2"]})
+        # The broadened boundary is not an identifier prefix, a truncated
+        # decimal or an ambiguous spaced dotted number.
+        for suffix in (".5", ".0", ".3.2", ".A", "_B", "E3", "...", ". 5"):
+            with self.subTest(suffix=suffix):
+                docx(main,p("Results")+p(q+suffix))
+                got=finding()
+                self.assertEqual(got["finding"],"only_in_other_revised_file")
+                self.assertNotIn("main_after",got["locations"])
+        bare=docx(self.tmp/"bare.docx",p("Reviewer 1")+p("Comment 1: Locate this token.")+
+                  p('Response: The revised manuscript now reads: “24”'))
+        docx(main,p("Methods")+p("24. Prepare the blank."))
+        self.assertEqual(self.check(bare,main)["items"][0]["checks"][0]["finding"],"not_located_in_target")
+
     def test_reviewer_heading_wrappers_and_unidentified_addressees(self):
         main=self.txt("main.md","The mirror was realigned.")
         headings=["Reviewer 1","## **Response to Reviewer 2**","Response to the Editor",
