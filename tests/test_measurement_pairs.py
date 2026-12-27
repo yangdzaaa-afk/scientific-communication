@@ -86,6 +86,56 @@ class Pairs(unittest.TestCase):
         v=self.go('\n'.join(['We had 2 shells.']*17),'We had 2 shells.','--cohort','shells')
         self.assertEqual(v['sources'][0]['evidence_count'],17);self.assertEqual(len(v['sources'][0]['evidence']),8)
         self.assertFalse(v['compared'])
+    def test_scalar_cannot_borrow_condition_from_opposite_contrast_arm(self):
+        args=['--metric','drying lag','--condition','notched tray','--unit','min']
+        claim='On the notched tray, drying lag was 9 min.'
+        for join in (', whereas ', ', while ', ', but '):
+            src='On the notched tray only final mass was recorded'+join+'on the smooth tray drying lag was 9 min.'
+            with self.subTest(join=join):
+                v=self.go(claim,src,*args,word=True);self.assertEqual(v['status'],'scope_across_contrast')
+                self.assertFalse(v['compared']);self.assertEqual(v['differences'],[])
+                hit=v['sources'][1]['evidence'][0];self.assertEqual((hit['location'],hit['context']),('body paragraph 1',src))
+                a,b=hit['contrast_evidence'];self.assertEqual((a['selected_phrases'],a['has_selected_scalar']),(['notched tray'],False))
+                self.assertEqual((b['selected_phrases'],b['has_selected_scalar']),([],True))
+        v=self.go(claim,'On the smooth tray drying lag was 11 min, whereas the notched tray was weighed.',*args)
+        self.assertEqual(v['status'],'scope_across_contrast');self.assertEqual(v['differences'],[])
+
+    def test_leading_contrast_uses_separator_not_initial_word(self):
+        args=['--metric','drying lag','--condition','notched tray','--unit','min']
+        claim='On the notched tray, drying lag was 9 min.'
+        bad='Whereas the notched tray was weighed, on the smooth tray drying lag was 9 min.'
+        good='Whereas the smooth tray was weighed, on the notched tray drying lag was 9 min.'
+        self.assertEqual(self.go(claim,bad,*args)['status'],'scope_across_contrast')
+        self.assertEqual(self.go(claim,good,*args)['status'],'selected_numbers_match')
+        complex_form='Whereas the notched tray, after weighing, was archived, on the smooth tray drying lag was 9 min.'
+        v=self.go(claim,complex_form,*args);self.assertFalse(v['compared'])
+        self.assertIn('boundary',v['sources'][1]['evidence'][0]['contrast_evidence'][0]['note'])
+
+    def test_scalar_same_contrast_arm_retains_compare_and_existing_ambiguity(self):
+        args=['--metric','drying lag','--condition','notched tray','--unit','min']
+        claim='On the notched tray, drying lag was 9 min.'
+        self.assertEqual(self.go(claim,'The smooth tray was weighed, whereas on the notched tray drying lag was 9.0 min.',*args)['status'],'selected_numbers_match')
+        self.assertEqual(self.go(claim,'On the notched tray drying lag was 10 min, while the smooth tray was weighed.',*args)['status'],'reported_numbers_differ')
+        two='On the notched tray drying lag was 9 min, whereas on the smooth tray drying lag was 9 min.'
+        self.assertEqual(self.go(claim,two,*args)['status'],'ambiguous_selection')
+        qualified='On the notched tray drying lag was 9 min, but this is not a calibrated result.'
+        self.assertEqual(self.go(claim,qualified,*args)['status'],'ambiguous_statement')
+
+    def test_scalar_literal_locator_cannot_borrow_other_contrast_arm(self):
+        claim='On the notched tray, drying lag was 9 min.'
+        src='On the notched tray drying lag was 9 min, whereas the archive copy lists masses.'
+        v=self.go(claim,src,'--metric','drying lag','--condition','notched tray','--unit','min','--right-at','archive copy')
+        self.assertEqual(v['status'],'scope_across_contrast')
+        self.assertFalse(v['compared']);self.assertEqual(v['sources'][1]['evidence'][0]['contrast_evidence'][1]['selected_phrases'],['archive copy'])
+
+    def test_chinese_contrast_is_not_condition_inheritance(self):
+        args=['--metric','恢复时间','--condition','单面照明','--unit','s']
+        claim='单面照明下恢复时间为14 s。'
+        for join in ('，而','，但','，但是'):
+            v=self.go(claim,'单面照明下测量了亮度'+join+'在双面照明下恢复时间为14 s。',*args)
+            self.assertEqual(v['status'],'scope_across_contrast')
+        self.assertEqual(self.go(claim,'在双面照明下记录亮度，而在单面照明下恢复时间为14.0 s。',*args)['status'],'selected_numbers_match')
+
 class SourceCells(unittest.TestCase):
     field='crease depth [mm]'
     lhs='strip,press,crease depth [mm]\n07,single,0.18\n07,double,0.46\n08,single,0.32\n08,double,0.32\n'

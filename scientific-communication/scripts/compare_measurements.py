@@ -78,6 +78,32 @@ def scalars(q,sub,unit):
         unclear=bound(pre,q) or bool(re.match(r'\s*(?:[/×·^⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]|[A-Za-zµ]+(?:[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]|[-+]\d))',tail))
         found.append(dict(token=m[0],value=m['n'],unit=m['u'],reference=ref[1].strip().rstrip('.').rstrip() if ref else None,unclear=unclear))
     return found
+# Narrow explicit contrast markers; never remove qualifiers from the full comparison.
+CONTRAST=re.compile(r'\bwhereas\b|(?<=,)\s*(?:while|but)\b|(?<=[，,])\s*(?:但(?:是)?|而(?!且))',re.I)
+
+def contrast_scope(q,sub,unit,token,selectors):
+    """Locate an attempted cross-arm binding, not the scientifically correct condition."""
+    parts=CONTRAST.split(q)
+    if len(parts)==1:return []
+    if re.match(r'^whereas\b',q,re.I):
+        # In “Whereas X, Y”, the leading word itself is not the arm boundary.
+        clauses=re.split(r',\s+',q)
+        if len(clauses)!=2:
+            return [dict(quote=q,selected_phrases=[],has_selected_scalar=False,
+                         note='Cannot locate a single boundary after the leading contrast.')]
+        parts=[arm for clause in clauses for arm in CONTRAST.split(clause)]
+    located=[]
+    for arm in (p.strip() for p in parts if p.strip()):
+        anchors=[s for s in selectors if has(arm,s)]
+        present=any(t['token']==token for t in scalars(arm,sub,unit))
+        if present and anchors==selectors:return []
+        if present or anchors:
+            located.append(dict(quote=arm,selected_phrases=anchors,has_selected_scalar=present))
+    # Keep the measured arm even if several earlier arms repeat the selector.
+    if len(located)>4:
+        located=[a for a in located if a['has_selected_scalar']][:1]+[a for a in located if not a['has_selected_scalar']][:3]
+    return located or [dict(quote=q,selected_phrases=[],has_selected_scalar=False)]
+
 def intervals(q):
     found=[]; bare_parentheticals={}
     for k,pat in TYPES.items():
@@ -212,6 +238,12 @@ def analyze(a):
         known=r'^(?:RHE|SHE|NHE|SCE|Ag/AgCl|Fc/Fc[+⁺]|reversible hydrogen electrode|standard hydrogen electrode)(?=[ ,()]|$)'
         if any(v and not re.match(known,v,re.I) for v in refs) or l['reference']!=h['reference'] or (('potential' in subject.lower() or '电位' in subject) and a.unit in ('V','mV','µV') and not l['reference']):
             return done('reference_not_comparable','Electrode reference differs or is unstated; check reference records, not a guessed offset.')
+        for row,tok,c,at in zip(rows,(l,h),cond,(a.left_at,a.right_at)):
+            selectors=list(dict.fromkeys(x for x in (c,at) if x))
+            arms=contrast_scope(row['quote'],subject,a.unit,tok['token'],selectors)
+            if arms:row['contrast_evidence']=arms
+        if any('contrast_evidence' in row for row in rows):
+            return done('scope_across_contrast','The selected condition or locator and the metric/value could not be bound to the same explicit contrast arm. Check which control the source actually describes; do not compare the numbers yet.')
     r['compared']=True
     if mode=='band':
         for f in ('kind','level','estimand'):
@@ -241,7 +273,11 @@ def main(argv=None):
             print(x['file'])
             if x.get('binding_issue'):print('  '+x['binding_issue']+' Row selection not attempted.')
             elif a.cell is not None:print('  Selected rows: '+str(x['evidence_count']))
-            for e in x['evidence'][:4]:print('  '+e['location']+': '+e['quote'])
+            for e in x['evidence'][:4]:
+                print('  '+e['location']+': '+e['quote'])
+                for arm in e.get('contrast_evidence',[]):
+                    cues=[repr(v) for v in arm['selected_phrases']]+(['selected metric/value'] if arm['has_selected_scalar'] else [])
+                    print('    '+(', '.join(cues) or arm.get('note','unbound'))+': '+arm['quote'])
             if not x['evidence']:
                 for e in x['other_context_examples']:print('  Other context, not compared — '+e['location']+': '+e['quote'])
             if x['evidence_count']>4:print('  Other matching clauses not printed: '+str(x['evidence_count']-4))
