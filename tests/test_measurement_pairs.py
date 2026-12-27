@@ -19,6 +19,25 @@ class Pairs(unittest.TestCase):
         self.assertEqual(old,[sha(a),sha(b)]);self.assertIn(run.returncode,(0,2),run.stderr);v=json.loads(run.stdout)
         self.assertEqual(old,[o['sha256'] for o in v['sources']]);self.assertEqual(run.returncode==0,v['status'] in ('selected_numbers_match','selected_descriptions_match'))
         return v
+    def test_space_separated_compound_unit_cannot_match_its_prefix(self):
+        for metric, compound, prefix in (
+            ('dynamic viscosity','Pa s','Pa'),
+            ('torque','N m','N'),
+            ('thermal conductance','W K','W'),
+        ):
+            with self.subTest(compound=compound):
+                left=f'For the new coating, {metric} was 4 {compound}.'
+                right=f'For the new coating, {metric} was 4 {prefix}.'
+                args=['--metric',metric,'--condition','new coating','--unit']
+                v=self.go(left,right,*args,prefix)
+                self.assertEqual(v['status'],'ambiguous_statement')
+                self.assertFalse(v['compared'])
+                self.assertEqual(self.go(left,left,*args,compound)['status'],'selected_numbers_match')
+                self.assertEqual(self.go(right,right,*args,prefix)['status'],'selected_numbers_match')
+        self.assertEqual(self.go('For the new coating, thickness was 4 mm after drying.',
+                                 'For the new coating, thickness was 4 mm.',
+                                 '--metric','thickness','--condition','new coating','--unit','mm')['status'],
+                         'selected_numbers_match')
     def test_cohort_count_and_source(self):
         v=self.go('Two scans each. We used 13 hollow cores.','Title\nThere were 12 hollow cores.', '--cohort','hollow cores',word=True)
         self.assertEqual(v['status'],'reported_numbers_differ');self.assertEqual(v['sources'][1]['evidence'][0]['location'],'body paragraph 2')

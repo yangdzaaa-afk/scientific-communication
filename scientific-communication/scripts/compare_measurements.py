@@ -16,6 +16,15 @@ ABBR={'PI':'prediction','CI':'confidence','SD':'SD','SEM':'SEM'}
 BOUNDS=re.compile(r'(?:[<>≤≥≈~±]|\b(?:roughly|approximately|around|at least|at most|more than|less than|up to|between|than|per|excluding|planned)|\d\s*(?:of|[-–—/]))\s*$',re.I)
 NEG=re.compile(r'\b(?:no|not|instead of|rather than|without)\b|并非|不是|不等于',re.I)
 REF=re.compile(r'^\s*\(?(?:vs\.?|versus|relative to|referenced to|相对于)\s*([^;；。]+)',re.I)
+# A selected unit must not silently consume only the first factor of a
+# space-separated compound (Pa s, N m, J K, etc.). Use the caller's
+# exact compound label if supplied; do not perform dimensional conversion.
+_UNIT_FACTOR = UNIT_SET - {'percentage points','percentage point','个百分点','%'} | set(
+    'N J W C F H S T Wb Bq Gy Sv kat mol cd sr rad lm lx Ω Ohm ohm'.split())
+_TRAILING_UNIT_FACTOR = re.compile(
+    r'^[^\S\n]+(?:'+'|'.join(re.escape(x) for x in sorted(_UNIT_FACTOR,key=lambda x:(-len(x),x)))
+    +r')(?![\w])')
+
 def literal(t):
     t=t.strip()
     if not t:raise ValueError('provide a nonempty source phrase')
@@ -88,7 +97,7 @@ def scalars(q,sub,unit,selectors=()):
         measured=q[:m.end()]
         independent_note=(note and not UNCERTAINTY_METRIC.search(sub) and
                           all(has(measured,s) for s in selectors if s))
-        unclear=bound(pre,measured if independent_note else q) or bool(re.match(r'\s*(?:[/×·^⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]|[A-Za-zµ]+(?:[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]|[-+]\d))',tail))
+        unclear=bound(pre,measured if independent_note else q) or bool(_TRAILING_UNIT_FACTOR.match(tail)) or bool(re.match(r'\s*(?:[/×·^⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]|[A-Za-zµ]+(?:[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]|[-+]\d))',tail))
         found.append(dict(token=m[0],value=m['n'],unit=m['u'],reference=ref[1].strip().rstrip('.').rstrip() if ref else None,unclear=unclear))
         if independent_note:found[-1]['uncertainty_note']=note['note']
         if m['u']=='%' and COUNT_START.match(tail):
