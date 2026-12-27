@@ -22,6 +22,7 @@ For a clear, local wording fix, return the edit directly. For substantial work, 
 - For conflicting written keys in one figure, compare the author’s source, delivered caption and optional SVG text layer using [figure-key-review.md](references/figure-key-review.md); inspect the render before inferring what marks actually convey.
 - For a point-by-point reviewer response and revised manuscript/SI, [verify the quoted revisions against the actual files](references/reviewer-response.md); check each requested change separately.
 - Manuscript, caption, scientific fact/quantity protection, author style: [writing-and-evidence.md](references/writing-and-evidence.md).
+- For explicit figure/table cross-references in manuscript/SI/caption files, use [manuscript-anchors.md](references/manuscript-anchors.md); article facts and layout still need separate inspection.
 - Slides, live explanations, accessible static fallback and cross-media relationships: [cross-format.md](references/cross-format.md).
 - Source studies, implementation ideas and their limits: [research-basis.md](references/research-basis.md). Read it when a proposed rule is disputed or a design trade-off needs justification; do not load the whole research corpus for each request.
 
