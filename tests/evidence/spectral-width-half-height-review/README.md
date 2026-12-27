@@ -1,0 +1,5 @@
+# Independent half-height width evidence and authorship review
+
+Two synthetic raw spectra show nonunique half-height contacts: Raman 4–6 cm⁻¹ and FTIR 8.125–9.625 cm⁻¹ after a measured pointwise blank. These are compatible linear-interpolation widths, not experimental confidence intervals or instrument resolution. Old 12/24 produced job results report a false unique width or an unbracketed width; new 24/24 agree with the independent calculation. Actual original traces, directions, areas, centroids, quantities and plot request tables were reconciled; no rendered graph is claimed.
+
+Root independently replayed the full original and exact 196-member allowlisted subset, matching all three numeric/member ledgers byte for byte; summary differs only in intentional archive identity. The source-bound bilingual text and standard-library audit are included; only a private storage reference was removed from the README. Distribution SHA256: 535eb80ec90e9332746aa3c64ef1842477af695694ebe64dbfa569a17abc4235. No runtime feature or dependency.
