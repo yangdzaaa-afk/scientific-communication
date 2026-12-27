@@ -208,3 +208,39 @@ class AnchorsTest(unittest.TestCase):
         r=self.call("--main",a,"--si",b,code=2)
         self.assertEqual([x["code"] for x in r["findings"]],["unqualified_number_in_si"])
         self.assertEqual([v["location"] for v in r["linked_mentions"]],["line 2","line 2"])
+
+    def test_omitted_word_locations_and_native_field_boundary_are_distinct(self):
+        b="current.docx"
+        field='<w:p><w:fldSimple w:instr=" REF missing "><w:r><w:t>99</w:t></w:r></w:fldSimple></w:p>'
+        marked='<w:p><w:ins w:id="1"><w:r><w:t>Figure 3. Not accepted.</w:t></w:r></w:ins></w:p>'
+        table='<w:tbl><w:tr><w:tc>'+para(["Figure 4. Not checked."])+'</w:tc></w:tr></w:tbl>'
+        docx(self.base/b,para(["Figure 1. Real."])+table+field+marked+para(["See Fig. 1."]))
+        r=self.call("--main",b,code=2)
+        f=r["findings"][0]
+        self.assertEqual(f["code"],"limited_docx_coverage")
+        self.assertEqual([(x["location"],x["reason"]) for x in f["locations"]],
+                         [("body block 2","nonparagraph_body_blocks"),("body paragraph 2","complex_or_field_paragraphs"),("body paragraph 3","complex_or_field_paragraphs")])
+        self.assertIn("native field markup",f["locations"][1]["detail"])
+        self.assertIn("tracked revision markup",f["locations"][2]["detail"])
+        self.assertNotIn("99",json.dumps(f));self.assertEqual(f["unlisted_locations"],0)
+        self.assertEqual([x["label"] for x in r["linked_mentions"]],["Figure 1"])
+        packet=SCRIPT.with_name("review_packet.py")
+        q=subprocess.run([sys.executable,str(packet),"--main",b,"--json"],cwd=self.base,capture_output=True,text=True)
+        self.assertEqual(q.returncode,2)
+        f=json.loads(q.stdout)["findings"][0]
+        self.assertEqual(f["code"],"limited_docx_coverage")
+        self.assertEqual([x["location"] for x in f["evidence"]],["body block 2","body paragraph 2","body paragraph 3"])
+        self.assertIn("native field markup",f["evidence"][1]["coverage_reason"])
+        self.assertNotIn("excerpt",f["evidence"][1])
+
+    def test_bounded_omission_locations_and_short_default_summary(self):
+        b="heavy.docx";field='<w:p><w:fldSimple w:instr=" REF missing "><w:r><w:t>2</w:t></w:r></w:fldSimple></w:p>'
+        docx(self.base/b,field*70)
+        r=self.call("--main",b,code=2);f=r["findings"][0]
+        self.assertEqual(len(f["locations"]),64)
+        self.assertEqual(f["unlisted_locations"],6)
+        self.assertEqual(f["locations"][-1]["location"],"body paragraph 64")
+        q=subprocess.run([sys.executable,str(SCRIPT),"--main",b],cwd=self.base,capture_output=True,text=True)
+        self.assertEqual(q.returncode,2)
+        self.assertIn("67 additional omitted locations",q.stdout)
+        self.assertNotIn("body paragraph 4",q.stdout)

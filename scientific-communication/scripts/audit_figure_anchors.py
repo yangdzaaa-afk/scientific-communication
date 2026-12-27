@@ -33,6 +33,7 @@ LIST_ID = re.compile(r"(?P<s>S\s*)?(?P<n>[1-9][0-9]{0,5})(?![A-Za-z0-9_]|[.．][
 LIST_QUANTITY_TAIL = re.compile(r"^\s+(?:samples?|specimens?|replicates?|times?|hours?|minutes?|seconds?|days?|[muµμ]m|nm|mV|V|mA|Hz|kHz|mol|mm|cm|mg|kg|ppm|percent)\b|^\s*%",re.I)
 
 MAX_RANGE = 32
+MAX_OMITTED_LOCATIONS = 64
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 LIMIT = 16 * 1024 * 1024
 
@@ -57,7 +58,7 @@ def text_rows(path, data):
                 continue
             if not fence:
                 rows.append((f"line {i}", line))
-        return rows, []
+        return rows, [], []
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         info = z.getinfo("word/document.xml")
         if info.file_size > LIMIT:
@@ -69,28 +70,47 @@ def text_rows(path, data):
     body = root.find(W + "body")
     if body is None:
         raise ValueError("ordinary Word document body not found")
-    rows, omitted = [], defaultdict(int)
+    rows, omitted, locations = [], defaultdict(int), []
     paragraph = 0
-    for node in body:
+    def omit(reason, location, detail):
+        omitted[reason] += 1
+        if len(locations)<MAX_OMITTED_LOCATIONS:
+            locations.append({"location":location,"reason":reason,"detail":detail})
+    complex_tags={W+tag for tag in ("drawing","pict","object","txbxContent","del","ins","sdt","moveFrom","moveTo","fldChar","fldSimple","instrText")}
+    fields={W+tag for tag in ("fldChar","fldSimple","instrText")}
+    revisions={W+tag for tag in ("del","ins","moveFrom","moveTo")}
+    drawings={W+tag for tag in ("drawing","pict","object","txbxContent")}
+    for block,node in enumerate(body,1):
         if node.tag != W + "p":
             if node.tag != W + "sectPr":
-                omitted["nonparagraph_body_blocks"] += 1
+                # Locators explicitly distinguish table/other top-level body
+                # blocks from direct paragraphs used by a native Word audit.
+                kind=node.tag[len(W):] if node.tag.startswith(W) else "other"
+                omit("nonparagraph_body_blocks",f"body block {block}",f"Word body block ({kind}); text not inspected")
             continue
         paragraph += 1
-        # Skip mixed paragraphs as a whole: joining across omitted content could invent a label.
-        if any(node.find(".//" + W + tag) is not None for tag in
-               ("drawing", "pict", "object", "txbxContent", "del", "ins", "sdt", "moveFrom", "moveTo", "fldChar", "fldSimple", "instrText")):
-            omitted["complex_or_field_paragraphs"] += 1
+        loc=f"body paragraph {paragraph}"
+        # Skip mixed paragraphs as a whole rather than joining across omitted
+        # content. Surface the physical location and type of boundary, never
+        # promote cached field results or tracked text to verified labels.
+        tags={e.tag for e in node.iter()}
+        if tags & complex_tags:
+            causes=[]
+            if tags&fields:causes.append("native field markup; use a native field reader if needed")
+            if tags&revisions:causes.append("tracked revision markup")
+            if tags&drawings:causes.append("drawing/object/text box")
+            if W+"sdt" in tags:causes.append("content control")
+            omit("complex_or_field_paragraphs",loc,"; ".join(causes))
             continue
         runs = list(node)
         if any(ch.tag not in {W+"r", W+"pPr", W+"hyperlink", W+"bookmarkStart", W+"bookmarkEnd",
                               W+"proofErr", W+"commentRangeStart", W+"commentRangeEnd"} for ch in runs):
-            omitted["other_complex_paragraphs"] += 1
+            omit("other_complex_paragraphs",loc,"unsupported inline markup")
             continue
         txt = "".join(el.text or "" if el.tag == W+"t" else " " for el in node.iter()
                       if el.tag in {W+"t", W+"tab", W+"br", W+"cr"})
-        rows.append((f"body paragraph {paragraph}", txt))
-    return rows, [f"{k}: {v}" for k, v in sorted(omitted.items())]
+        rows.append((loc, txt))
+    return rows, [f"{k}: {v}" for k, v in sorted(omitted.items())], locations
 
 
 def display(key):
@@ -162,14 +182,17 @@ def inventory(pairs, *, read_input=None):
                 raise ValueError("expected a regular file <=16 MiB")
             data = physical.read_bytes() if read_input is None else read_input(path, physical, stat)
             item["sha256"] = hashlib.sha256(data).hexdigest()
-            rows, omitted = text_rows(path, data)
+            rows, omitted, omitted_locations = text_rows(path, data)
         except (OSError, ValueError, KeyError, ET.ParseError, zipfile.BadZipFile, RuntimeError) as exc:
             findings.append({**item, "code":"input_error", "detail":str(exc)})
             continue
         item["readable_lines_or_paragraphs"] = len(rows)
         if omitted:
             item["omitted"] = omitted
-            findings.append({"code":"limited_docx_coverage","file":str(file),"detail":"; ".join(omitted)})
+            total=sum(int(x.rsplit(": ",1)[1]) for x in omitted)
+            findings.append({"code":"limited_docx_coverage","file":str(file),"detail":"; ".join(omitted),
+                             "locations":[{"file":str(file),**loc} for loc in omitted_locations],
+                             "unlisted_locations":total-len(omitted_locations)})
         for loc, raw in rows:
             # Recognize common headings/emphasis, preserve the original line for evidence.
             line = re.sub(r"^\s*#{1,6}\s+", "", raw).strip()
@@ -316,7 +339,13 @@ def as_text(r):
         print("-",item["code"],item.get("label",""),item.get("file",""),item.get("location",""),item.get("detail",""))
         if "excerpt" in item: print(" ",item["excerpt"])
         if item.get("other_labels_same_number"): print("  Other identifiers (not replacements):",", ".join(item["other_labels_same_number"]))
-        for q in item.get("locations",[]): print(" ",q["file"],q["location"],q["excerpt"])
+        positions=item.get("locations",[])
+        if item["code"]=="limited_docx_coverage":
+            for q in positions[:3]:print(" ",q["file"],q["location"],q["detail"])
+            remaining=len(positions)-3+item.get("unlisted_locations",0)
+            if remaining>0:print(f"  {remaining} additional omitted locations; JSON records up to {MAX_OMITTED_LOCATIONS} per input.")
+        else:
+            for q in positions:print(" ",q["file"],q["location"],q.get("excerpt",""))
     for q in r["linked_mentions"][:3]:
         t=q["target"]
         print("+",q["label"],q["file"],q["location"],"->",t["file"],t["location"],q["scope"])

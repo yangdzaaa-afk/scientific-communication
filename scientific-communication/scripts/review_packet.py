@@ -110,7 +110,12 @@ def run(args):
                     if f.get("other_labels_same_number"): title += "; distinct candidates: " + ", ".join(f["other_labels_same_number"])
                     if f.get("detail"): title += ": " + clip(f["detail"])
                     rows = f.get("locations") or ([f] if f.get("file") else [])
-                    add(level, code, title, [ref(r["file"], r.get("location"), r.get("excerpt")) for r in rows])
+                    if code=="limited_docx_coverage":
+                        if f.get("unlisted_locations"):title+=f"; {f['unlisted_locations']} additional locations outside the bounded list"
+                        evidence=[{**ref(r["file"],r.get("location")), "coverage_reason":r["detail"]} if r.get("reason") else ref(r["file"])
+                                  for r in rows]
+                    else:evidence=[ref(r["file"], r.get("location"), r.get("excerpt")) for r in rows]
+                    add(level, code, title, evidence)
                     if level == "coverage": c["state"] = "partial"
                 for n in a["context_notes"]:
                     add("inspect", n["code"], "Layout-dependent reference; check the actual panel.",
@@ -279,7 +284,7 @@ def main(argv=None):
             print(f"[{i['priority']}] {i['check']}: {i['message']}")
             for v in i["evidence"][:3]:
                 print("  "+(v["role"]+" " if v.get("role") else "")+v["file"]+(" / "+v["location"] if v.get("location") else "")+
-                      (" [token "+str(v["source_token"])+"]" if "source_token" in v else "")+(": "+v["excerpt"] if v.get("excerpt") else ""))
+                      (" [token "+str(v["source_token"])+"]" if "source_token" in v else "")+(": "+v["excerpt"] if v.get("excerpt") else "")+(" — "+v["coverage_reason"] if v.get("coverage_reason") else ""))
             if len(i["evidence"])>3: print(f"  +{len(i['evidence'])-3} more location(s), use --json")
         if len(r["findings"])>a.limit: print(f"{len(r['findings'])-a.limit} additional finding(s); use --json.")
         print("Not assessed: "+UNASSESSED)
