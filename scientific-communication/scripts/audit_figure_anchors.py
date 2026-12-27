@@ -134,12 +134,31 @@ def explicit_panels(after):
 
 
 def caption_panels(after):
-    # Only literal, sentence-delimited caption clauses in the same readable
-    # paragraph. No inference from "see (a)" inside prose, PDFs, or image pixels.
-    marks=re.findall(r"(?:^|[.:;。；：])\s*\(([^()]{1,40})\)\s+(?=\S)",after)
-    if any(not re.fullmatch(r"[A-Za-z]",x) for x in marks): return []
-    marks=[x.lower() for x in marks]
-    return marks if len(marks)>=2 and marks==list("abcdefghijklmnopqrstuvwxyz"[:len(marks)]) else []
+    # A compact title followed by a full stop is allowed, but do not harvest
+    # ordered items embedded in explanatory prose ("assumes: (a) ...").
+    body=after.strip()
+    if not body or body[0] not in ".:：。–—": return []
+    body=body[1:].strip().replace("（","(").replace("）",")")
+    if body.count("(")!=body.count(")"): return []
+    at=body.find("(")
+    if at<0: return []
+    title=body[:at].strip()
+    if title and not re.fullmatch(r"[^.:;。；：()]{1,120}[.。]",title): return []
+    marks=[]
+    for m in re.finditer(r"\(([^()\n]*)\)",body):
+        tag=m[1].strip()
+        # A mixed group is not a single labelled caption clause. A plain
+        # parenthetical unit need not be an additional label.
+        if not re.fullmatch(r"[A-Za-z]",tag):
+            if re.match(r"^[A-Za-z]\s*(?:[,/&;–—-]|and\b|to\b)",tag,re.I): return []
+            continue
+        previous=m.start()-1
+        while previous>=0 and body[previous].isspace(): previous-=1
+        if ((previous>=0 and body[previous] not in ".;。；")
+                or not re.compile(r"\s+[^\s(]").match(body,m.end())
+                or len(marks)>=26 or tag.lower()!=chr(97+len(marks))): return []
+        marks.append(tag.lower())
+    return marks if len(marks)>=2 else []
 
 
 def explicit_list(after, first, marker, plural):
@@ -217,7 +236,7 @@ def inventory(pairs, *, read_input=None):
             findings.append({"code":"limited_docx_coverage","file":str(file),"detail":"; ".join(omitted),
                              "locations":[{"file":str(file),**loc} for loc in omitted_locations],
                              "unlisted_locations":total-len(omitted_locations)})
-        for loc, raw in rows:
+        for row_index,(loc,raw) in enumerate(rows):
             # Recognize common headings/emphasis, preserve the original line for evidence.
             line = re.sub(r"^\s*#{1,6}\s+", "", raw).strip()
             line = line.replace("**", "").replace("__", "")
@@ -329,7 +348,12 @@ def inventory(pairs, *, read_input=None):
                     findings.append({**hit,"code":"panel_declaration_requires_review"})
                 elif caption_head:
                     panels=caption_panels(after) if k=="Figure" else []
-                    if panels: hit["caption_panels"]=panels
+                    if panels:
+                        # A following panel-labelled paragraph can continue this
+                        # caption. Don't report a partial first paragraph as complete.
+                        following=next((rows[i][1].lstrip() for i in range(row_index+1,len(rows)) if rows[i][1].strip()),"")
+                        if not re.match(r"^[(（]\s*[A-Za-z](?=[)）\s,/&;–—-])",following):
+                            hit["caption_panels"]=panels
                     declarations[key].append(hit)
                 else:
                     mentions.append((key, hit))

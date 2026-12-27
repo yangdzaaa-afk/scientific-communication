@@ -69,6 +69,17 @@ class AnchorsTest(unittest.TestCase):
         self.assertFalse(r["linked_mentions"])
         self.assertCountEqual([f["code"] for f in r["findings"]],
                               ["panel_inventory_unavailable"]*2+["other_or_external_namespace"]+["group_or_compound_label"]*3)
+    def test_panel_inventory_cannot_certify_conditions_partial_clauses_or_continuations(self):
+        main=self.file("m.txt","See Figure 2(a,c).")
+        for body in ("Figure 2. (A) Narrow. (B) Medium, (C) wide.",
+                     "Figure 2. (A) Narrow. (B) Medium.\n\n(C) Wide.",
+                     "Figure 2. One continuous curve. Gain correction assumes: (a) linear gain; (b) fixed offset."):
+            with self.subTest(body=body):
+                caps=self.file("cap.txt",body)
+                report=self.call("--main",main,"--captions",caps,code=2)
+                self.assertEqual([f["code"] for f in report["findings"]],["panel_inventory_unavailable"])
+                self.assertFalse(report["linked_mentions"])
+
     def test_wrong_entity_not_matched_to_same_number(self):
         a=self.file("m.txt","The aperture map is given in Figure S4.")
         b=self.file("s.txt","Table S4. Measured widths.")
