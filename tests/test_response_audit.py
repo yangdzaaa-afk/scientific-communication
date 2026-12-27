@@ -43,6 +43,17 @@ class ResponseAudit(unittest.TestCase):
         self.assertEqual(inputs, {p:p.read_bytes() for p in self.tmp.iterdir() if p.is_file()})
         return json.loads(result.stdout) if ok else result.stderr
 
+    def test_response_to_reviewer_heading_keeps_numbered_points_separate(self):
+        main=self.txt("main.txt","Each specimen contributed one paired change.")
+        letter=docx(self.tmp/"reply.docx",p("Response to Reviewer 1")+p("Comment 1: Clarify the pairing.")+
+                    p("Response: The revised manuscript now reads: “Each specimen contributed one paired change.”")+
+                    p("Responses to Reviewer 2")+p("Comment 1: Explain the missing value.")+p("Response: Not measured.")+
+                    p("Response to Reviewer A")+p("Comment 1: Add data.")+p("Response: No new experiment."))
+        report=self.check(letter,main)
+        self.assertEqual([(i["reviewer"],i["comment"]) for i in report["items"]],[("1","1"),("2","1"),(None,"1")])
+        self.assertEqual(report["items"][0]["checks"][0]["finding"],"located_no_before_copy")
+        self.assertIn("unsupported",report["letter_warnings"][0]["reason"])
+
     def test_cross_file_science_and_reviewer_identity(self):
         ms = docx(self.tmp/'revised.docx', p('Recorded at 0.60 V versus RHE.')+p('Technical repeats shared a coupon.')+p('Common text.')+p('Common text.'))
         old = self.txt('submitted.md', 'Technical repeats shared a coupon.\nRecorded at 0.06 V versus RHE.')

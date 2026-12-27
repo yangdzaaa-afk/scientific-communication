@@ -126,7 +126,7 @@ def source(path, *, docx_bytes=None):
     return with_headings(blocks, omitted, styles, table_locs)
 
 
-REVIEWER = re.compile(r"^(?:#{1,6}\s*)?(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：.]?\s*$", re.I)
+REVIEWER = re.compile(r"^(?:#{1,6}\s*)?(?:(?:Responses?\s+to\s+)?Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：.]?\s*$", re.I)
 COMMENT = re.compile(r"^(?:#{1,6}\s*)?(?:(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[,，:：./—–\-]\s*)?(?:Comment|Point|意见|问题)\s*#?\s*(\d+(?:\.\d+)*)\s*(?:[:：.)、]\s*(.*)|$)", re.I)
 RESPONSE = re.compile(r"^(?:#{1,6}\s*)?(?:Authors?'? response|Response|Reply|作者回复|回复|答复)\s*[:：]\s*(.*)$", re.I)
 INLINE = re.compile(r"^(?:#{1,6}\s*)?(?:Reviewer|审稿人)\s*#?\s*(\d+)\s*[:：]\s*(\S.*)$", re.I)
@@ -298,7 +298,7 @@ def audit(letter, docs):
                     "inline_response_count":0,
                     "ambiguous_inline":bool(AMBIGUOUS_LIST.match(inline[2]) or re.search(r"\b(?:Response|Reply)\s*:|回复\s*[:：]",inline[2],re.I))}
             items.append(item)
-        elif re.match(r"^(?:#{1,6}\s*)?(?:Reviewer\s+(?:#?\d|[A-Z][:：.]|[A-Z]$)|审稿人\s*\S|(?:Comment|Point|意见|问题)\s*#?\s*\d)", line, re.I):
+        elif re.match(r"^(?:#{1,6}\s*)?(?:(?:Responses?\s+to\s+)?Reviewer\s+(?:#?\d|[A-Z][:：.]|[A-Z]$)|审稿人\s*\S|(?:Comment|Point|意见|问题)\s*#?\s*\d)", line, re.I):
             warnings.append({"letter_location":loc, "text":line,
                              "reason":"unsupported point/reviewer heading; inspect following blocks"})
             reviewer, item, responding = None, None, False
