@@ -1,0 +1,3 @@
+worksheet_id,measurement_id,figure_id,panel_id,start,end,unit,operator_note
+bench-windows,run-w3,bench-timing,panel-Q7,12,19,s,indoor photometer
+bench-windows,run-k9,bench-timing,panel-L2,2,6,s,reference timer
