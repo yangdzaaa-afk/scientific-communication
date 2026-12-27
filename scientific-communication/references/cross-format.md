@@ -19,3 +19,5 @@ If the reader needs to choose between groups at each measured condition, a numer
 ## Optional handoff
 
 A lightweight data-independent communication plan can be handed to a separate drawing/editing skill, a human designer, a scientist, or any suitable renderer. It specifies evidence, desired representation, exact author-supplied data or links, intended editability and protected constraints, not privileged execution instructions. A human may also use this skill alone to critique a paper, draft a text outline or review a chart. Do not require scientific-ppt-illustration or a particular editor to run this skill. Verify the eventual rendered/editor artifact independently before claiming the design was realized.
+
+If observations become chart categories and series, retain the source key for each plotted value (for example, height and fold), the measured field and its units. Reopen the delivered chart and match its labeled values to those keys in the original source, especially where the claim says an ordering reverses. A rearranged table can contain the right numbers and have a valid checksum for its own bytes while assigning them to the wrong groups.
