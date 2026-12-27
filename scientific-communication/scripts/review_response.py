@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import io
 import re
 import sys
 import zipfile
@@ -67,7 +68,9 @@ def with_headings(blocks, omitted=0, styles=None, table_locs=()):
     return Source(blocks, omitted, locs)
 
 
-def source(path):
+def source(path, *, docx_bytes=None):
+    if docx_bytes is not None and path.suffix.lower() != ".docx":
+        raise ValueError("Word package bytes require a DOCX source")
     if path.suffix.lower() in (".txt", ".md"):
         if path.stat().st_size > LIMIT:
             raise ValueError("text source exceeds 16 MiB")
@@ -75,7 +78,7 @@ def source(path):
             path.read_text(encoding="utf-8-sig").splitlines(), 1) if x.strip()])
     if path.suffix.lower() != ".docx":
         raise ValueError("supported inputs: UTF-8 .txt/.md or .docx")
-    with zipfile.ZipFile(path) as z:
+    with zipfile.ZipFile(path if docx_bytes is None else io.BytesIO(docx_bytes)) as z:
         entries = [i for i in z.infolist() if i.filename == "word/document.xml"]
         if len(entries) != 1 or entries[0].file_size > LIMIT:
             raise ValueError("expected one document body XML no larger than 16 MiB")

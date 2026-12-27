@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import sys
 import zipfile
@@ -52,6 +53,38 @@ def run(args):
     if not selected: selected = {k for k, v in requested.items() if v}
     cov = {k: {"state": "not_selected" if args.check else "not_supplied"} for k in CHECKS}
     items = []
+    # Only current DOCX inputs consumed by both checks; not a global cache or a
+    # shared paragraph extractor. In particular, response still reads table cells.
+    shared = {p for p in (args.main,args.si) if p and p.suffix.lower()==".docx"} if args.reply and {"anchors","response"} <= selected else set()
+    packages = {}
+
+    def version(st):
+        return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+    def anchor_input(path, physical, st):
+        if path not in shared:
+            return physical.read_bytes()
+        revision = version(st)
+        with physical.open("rb") as h:
+            if version(os.fstat(h.fileno())) != revision:
+                raise ValueError(f"DOCX changed before reading {path}; rerun on stable files.")
+            data = h.read(st.st_size+1)  # inventory already bounded st_size.
+            if len(data)!=st.st_size or version(os.fstat(h.fileno()))!=revision:
+                raise ValueError(f"DOCX changed while reading {path}; rerun on stable files.")
+        packages[path] = (revision,data)
+        return data  # anchors still hashes these exact bytes and applies its own parser.
+
+    def response_input(path):
+        if path not in packages:
+            return response.source(path)
+        revision,data = packages.pop(path)
+        if version(path.stat())!=revision:
+            raise ValueError(f"DOCX changed between checks: {path}; rerun on stable files.")
+        observed = response.source(path,docx_bytes=data)
+        if version(path.stat())!=revision:
+            raise ValueError(f"DOCX changed during response inspection: {path}; rerun on stable files.")
+        return observed
+
     def add(level, code, title, evidence=()):
         items.append({"priority": level, "check": name, "code": code, "message": title,
                       "evidence": list(evidence)})
@@ -64,7 +97,7 @@ def run(args):
                 pairs.extend(("captions", p) for p in args.captions or ())
                 if not pairs: raise ValueError("need a manuscript, SI or caption file")
                 import audit_figure_anchors as anchors
-                a = anchors.inventory(pairs)
+                a = anchors.inventory(pairs,read_input=anchor_input) if shared else anchors.inventory(pairs)
                 c.update(linked=len(a["linked_mentions"]), declarations=len(a["declarations"]))
                 c["files"] = [r["file"] for r in a["files"]]
                 absent = [r for r in ("main","si","captions") if r not in dict(pairs)]
@@ -93,7 +126,7 @@ def run(args):
                 c["files_supplied"]=[str(args.reply),*(str(p) for p in paths.values())]
                 distinct([args.reply, *paths.values()])
                 import review_response as response
-                r = response.audit(response.source(args.reply), {k:response.source(p) for k,p in paths.items()})
+                r = response.audit(response.source(args.reply), {k:response_input(p) for k,p in paths.items()})
                 c["points"] = len(r["items"]); c["quotes"] = sum(len(i["checks"]) for i in r["items"])
                 c["statements"] = sum(len(i.get("statement_evidence",[])) for i in r["items"])
                 if not (c["quotes"] or c["statements"]):

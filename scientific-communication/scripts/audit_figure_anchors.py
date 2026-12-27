@@ -91,7 +91,7 @@ def display(key):
     return f"{key[0]} {key[1]}{key[2]}"
 
 
-def inventory(pairs):
+def inventory(pairs, *, read_input=None):
     files, findings, mentions, context_notes = [], [], [], []
     declarations = defaultdict(list)
     seen = set()
@@ -108,7 +108,7 @@ def inventory(pairs):
             seen.add(identity)
             if not physical.is_file() or stat.st_size > LIMIT:
                 raise ValueError("expected a regular file <=16 MiB")
-            data = physical.read_bytes()
+            data = physical.read_bytes() if read_input is None else read_input(path, physical, stat)
             item["sha256"] = hashlib.sha256(data).hexdigest()
             rows, omitted = text_rows(path, data)
         except (OSError, ValueError, KeyError, ET.ParseError, zipfile.BadZipFile, RuntimeError) as exc:
