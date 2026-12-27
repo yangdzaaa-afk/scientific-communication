@@ -72,6 +72,11 @@ def counts(q,sub):
 # measurement. Keep the original quote; do not ignore other negations or qualifiers.
 UNCERTAINTY_NOTE=re.compile(r'\s*\((?P<note>(?:no uncertainty estimates? (?:was |were )?(?:reported|supplied|provided)|uncertainty(?: estimates?)? (?:was |were )?not (?:reported|supplied|provided)))\)\s*[.;]?\s*$',re.I)
 UNCERTAINTY_METRIC=re.compile(r'\b(?:uncertaint(?:y|ies)|errors?|variance|deviation|spread|precision|interval|SE|SEM|SD|CI)\b|不确定|误差|方差|标准差|区间',re.I)
+# Only an immediately attached, explicit count basis on a printed percentage.
+# Do not search neighboring text for a denominator or infer one from the percent.
+COUNT_START=re.compile(r'^\s*[(（]\s*[0-9]+\s+(?:out\s+)?of\b',re.I)
+COUNT_BASIS=re.compile(r'^\s*(?P<open>[（(])\s*(?P<n>[0-9]+)\s+(?:out\s+)?of\s+(?P<d>[0-9]+)(?:\s+(?P<label>[^\W\d_][\w-]*(?:\s+[^\W\d_][\w-]*){0,7}))?\s*(?P<close>[)）])',re.I)
+
 def scalars(q,sub,unit,selectors=()):
     choices='|'.join(map(re.escape,sorted(UNIT_SET|{unit},key=lambda x:(-len(x),x))))
     found=[]
@@ -86,6 +91,16 @@ def scalars(q,sub,unit,selectors=()):
         unclear=bound(pre,measured if independent_note else q) or bool(re.match(r'\s*(?:[/×·^⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]|[A-Za-zµ]+(?:[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]|[-+]\d))',tail))
         found.append(dict(token=m[0],value=m['n'],unit=m['u'],reference=ref[1].strip().rstrip('.').rstrip() if ref else None,unclear=unclear))
         if independent_note:found[-1]['uncertainty_note']=note['note']
+        if m['u']=='%' and COUNT_START.match(tail):
+            basis=COUNT_BASIS.match(tail)
+            if (not basis or (basis['open'],basis['close']) not in (('(',')'),('（','）'))
+                    or Decimal(basis['d'])==0 or Decimal(basis['n'])>Decimal(basis['d'])
+                    or COUNT_START.match(tail[basis.end():])
+                    or re.match(r'\s*[+±−–—*/×·÷^=⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺-]',tail[basis.end():])):
+                found[-1]['unclear']=True
+            else:
+                found[-1]['count_basis']=dict(token=basis[0].strip(),numerator=basis['n'],denominator=basis['d'],
+                                              counted=' '.join((basis['label'] or '').split()))
     return found
 # Narrow explicit contrast markers; never remove qualifiers from the full comparison.
 CONTRAST=re.compile(r'\bwhereas\b|(?<=,)\s*(?:while|but)\b|(?<=[，,])\s*(?:但(?:是)?|而(?!且))',re.I)
@@ -275,6 +290,15 @@ def analyze(a):
             if arms:row['contrast_evidence']=arms
         if any('contrast_evidence' in row for row in rows):
             return done('scope_across_contrast','The selected condition or locator and the '+('count' if mode=='cohort' else 'metric/value')+' could not be bound to the same explicit contrast arm. Check which population or condition the source actually describes; do not compare the numbers yet.')
+    if mode=='metric' and a.unit=='%':
+        left,right=l.get('count_basis'),h.get('count_basis')
+        if (left is None)!=(right is None):
+            return done('count_basis_not_bound','Only one percentage has a count basis in the supported adjacent form. Check the denominator and population in the original records; do not infer them from a percentage.')
+        if left and right:
+            if Decimal(left['denominator'])!=Decimal(right['denominator']) or left['counted']!=right['counted']:
+                return done('count_basis_needs_review','The written denominators or counted labels differ. Check the stated subset and observation IDs before comparing these percentages. Neither source is automatically wrong.')
+            if Decimal(left['numerator'])!=Decimal(right['numerator']):
+                r['differences'].append(dict(field='reported_numerator',left=left['numerator'],right=right['numerator']))
     r['compared']=True
     if mode=='band':
         for f in ('kind','level','estimand','spread_multiplier'):
@@ -287,6 +311,9 @@ def analyze(a):
         return done('selected_descriptions_match','Written interval descriptors match only in the fields shown; unstated targets and actual calculation remain unverified.')
     if Decimal(l['value'].replace('−','-'))!=Decimal(h['value'].replace('−','-')):
         r['differences'].append(dict(field='reported_count' if mode=='cohort' else 'reported_scalar',left=l['value'],right=h['value']))
+    if r['differences']:
+        if any(x['field']=='reported_numerator' for x in r['differences']):
+            return done('reported_numbers_differ','The printed numerators differ on the same written denominator and counted label. Check membership and rounding before revising either source.')
         return done('reported_numbers_differ','Check sampling units, IDs, exclusions and conditions against originals. Do not choose the correct number from prose.')
     return done('selected_numbers_match','Displayed values match. Membership, unprinted precision and experimental truth were not checked.')
 def main(argv=None):

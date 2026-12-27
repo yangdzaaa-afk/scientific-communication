@@ -219,6 +219,47 @@ class Pairs(unittest.TestCase):
             self.assertEqual(v['status'],'scope_across_contrast')
         self.assertEqual(self.go(claim,'在双面照明下记录亮度，而在单面照明下恢复时间为14.0 s。',*args)['status'],'selected_numbers_match')
 
+    def test_percentage_keeps_adjacent_count_basis_attached_to_selected_result(self):
+        args=['--metric','capture rate','--unit','%','--condition','return lane']
+        def result(v):return f'On the return lane, capture rate was {v}.'
+        a=result('75% (3 of 4 tickets)')
+        for q in ['75% (6 of 8 tickets)','74% (17 of 23 tickets)','75% (3 of 4 passes)','75% (3 of 4)']:
+            with self.subTest(q=q):
+                r=self.go(a,'Figure 1. '+result(q),*args,word=True)
+                self.assertEqual(r['status'],'count_basis_needs_review')
+                self.assertFalse(r['compared']);self.assertFalse(r['differences'])
+                row=r['sources'][1]['evidence'][0];self.assertEqual(row['location'],'body paragraph 1')
+                self.assertIn(row['tokens'][0]['count_basis']['token'],row['quote'])
+        for q in ['75% (003 out of 004 tickets)','75.0%（3 of 4 tickets）']:
+            self.assertEqual(self.go(a,result(q),*args)['status'],'selected_numbers_match')
+        # Same denominator, different reported numerators, despite valid identical integer rounding.
+        b=result('75% (749 of 1000 tickets)')
+        v=self.go(b,result('75% (751 of 1000 tickets)'),*args)
+        self.assertTrue(v['compared']);self.assertEqual(v['status'],'reported_numbers_differ')
+        self.assertEqual(v['differences'],[dict(field='reported_numerator',left='749',right='751')])
+        v=self.go(a,result('50% (2 of 4 tickets)'),*args)
+        self.assertEqual({x['field'] for x in v['differences']},{'reported_numerator','reported_scalar'})
+
+    def test_percentage_basis_is_not_inferred_from_unattached_counts_or_other_metric(self):
+        args=['--metric','capture rate','--unit','%','--condition','return lane']
+        a='On the return lane, capture rate was 75% (3 of 4 tickets).'
+        for q in ['On the return lane, capture rate was 75%.','On the return lane, capture rate was 75%. Recheck: (3 of 4 tickets).',
+                  'On the return lane, capture rate was 75% and return rate was 80% (4 of 5 tickets).',
+                  'On the return lane, capture rate was 75% (3/4).']:
+            v=self.go(a,q,*args)
+            self.assertEqual(v['status'],'count_basis_not_bound');self.assertFalse(v['compared'])
+        plain='On the return lane, capture rate was 75%.'
+        self.assertEqual(self.go(plain,plain,*args)['status'],'selected_numbers_match')
+        for malformed in ['3 of 0 tickets','5 of 4 tickets','3 of 4.5 tickets','3 of 4 tickets, estimated','3 of several tickets']:
+            with self.subTest(malformed=malformed):
+                q=f'On the return lane, capture rate was 75% ({malformed}).'
+                self.assertFalse(self.go(q,q,*args)['compared'])
+        for q in ['75% (3 of 4 tickets) / 2','75% (3 of 4 tickets) - 25%',
+                  '75% (3 of 4 tickets) (6 of 8 tickets)','75% （3 of 4 tickets)']:
+            self.assertFalse(self.go(a,'On the return lane, capture rate was '+q+'.',*args)['compared'])
+        other='On the return lane the photographs were archived, whereas on the supply lane capture rate was 75% (3 of 4 tickets).'
+        self.assertEqual(self.go(a,other,*args)['status'],'scope_across_contrast')
+
 class SourceCells(unittest.TestCase):
     field='crease depth [mm]'
     lhs='strip,press,crease depth [mm]\n07,single,0.18\n07,double,0.46\n08,single,0.32\n08,double,0.32\n'
