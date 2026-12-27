@@ -68,15 +68,24 @@ def counts(q,sub):
         for m in re.finditer(pat,q):
             found.append(dict(token=m[0],value=m['n'],unit=sub,unclear=bound(q[:m.start()],q)))
     return found
-def scalars(q,sub,unit):
+# A trailing note can negate reporting uncertainty without negating the stated
+# measurement. Keep the original quote; do not ignore other negations or qualifiers.
+UNCERTAINTY_NOTE=re.compile(r'\s*\((?P<note>(?:no uncertainty estimates? (?:was |were )?(?:reported|supplied|provided)|uncertainty(?: estimates?)? (?:was |were )?not (?:reported|supplied|provided)))\)\s*[.;]?\s*$',re.I)
+UNCERTAINTY_METRIC=re.compile(r'\b(?:uncertaint(?:y|ies)|errors?|variance|deviation|spread|precision|interval|SE|SEM|SD|CI)\b|不确定|误差|方差|标准差|区间',re.I)
+def scalars(q,sub,unit,selectors=()):
     choices='|'.join(map(re.escape,sorted(UNIT_SET|{unit},key=lambda x:(-len(x),x))))
     found=[]
     for m in re.finditer(r'(?<![A-Za-z0-9_.,+−-])(?P<n>'+NUMBER+r')\s*(?P<u>'+choices+r')(?![A-Za-z0-9_])',q):
         pre=q[:m.start()];tail=q[m.end():]
         if not re.search(literal(sub)+r'\s*(?:(?i:is|are|was|were|equals|reached|of|averaged)|[为是=:：])?\s*$',pre):continue
         ref=REF.match(tail) if m['u'] in ('V','µV','mV') else None
-        unclear=bound(pre,q) or bool(re.match(r'\s*(?:[/×·^⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]|[A-Za-zµ]+(?:[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]|[-+]\d))',tail))
+        note=UNCERTAINTY_NOTE.fullmatch(tail)
+        measured=q[:m.end()]
+        independent_note=(note and not UNCERTAINTY_METRIC.search(sub) and
+                          all(has(measured,s) for s in selectors if s))
+        unclear=bound(pre,measured if independent_note else q) or bool(re.match(r'\s*(?:[/×·^⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]|[A-Za-zµ]+(?:[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]|[-+]\d))',tail))
         found.append(dict(token=m[0],value=m['n'],unit=m['u'],reference=ref[1].strip().rstrip('.').rstrip() if ref else None,unclear=unclear))
+        if independent_note:found[-1]['uncertainty_note']=note['note']
     return found
 # Narrow explicit contrast markers; never remove qualifiers from the full comparison.
 CONTRAST=re.compile(r'\bwhereas\b|(?<=,)\s*(?:while|but)\b|(?<=[，,])\s*(?:但(?:是)?|而(?!且))',re.I)
@@ -132,7 +141,7 @@ def evidence(p,mode,sub,unit,cond,at,target):
                     for x in v:x['unclear']=True
             else:
                 if not has(q,sub):continue
-                v=counts(q,sub) if mode=='cohort' else scalars(q,sub,unit)
+                v=counts(q,sub) if mode=='cohort' else scalars(q,sub,unit,(cond,at))
             e=dict(location=loc,quote=q,context=line,tokens=v,scope_cues=groups(q))
             if (cond and not has(q,cond)) or (at and not has(q,at)):
                 unselected+=1

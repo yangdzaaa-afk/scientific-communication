@@ -125,6 +125,24 @@ class BatchTests(unittest.TestCase):
         self.assertNotEqual(r1["items"][0]["result"]["checked_sha256"]["worksheet"],
                             r2["items"][0]["result"]["checked_sha256"]["worksheet"])
 
+    def test_unknown_edit_history_reports_only_work_left_and_holds_competing_acceptances(self):
+        backed = self.offer("with-source", "ZeroBand", row="z")
+        weak = self.offer("text-only", "ZeroBand")
+        other = self.offer("other", "IndexStop")
+        manuscript(self.doc, applied=["ZeroBand"])
+        r = self.batch(("recheck", backed), ("recheck", other))
+        self.assertEqual(r["counts"], {"replacement_text_matches_selected_scope":1, "fresh_preview":1})
+        self.assertEqual(r["attention_items"], [])
+        self.assertNotIn("preview", r["items"][0]["result"])
+        self.sheet.write_text(CSV.replace(",8\n", ",9\n"))
+        r = self.batch(("recheck", weak), ("recheck", backed), ("recheck", other), code=2)
+        a, b, c = [row["result"] for row in r["items"]]
+        self.assertEqual(r["attention_items"], [1,2])
+        self.assertEqual(a["batch_conflicts"][0]["code"], "competing_accepted_proposals")
+        self.assertNotIn("readback", a)
+        self.assertIn("differences", b)
+        self.assertEqual(c["status"], "fresh_preview")
+
     def test_competing_proposals_do_not_override_stale_source_with_text_only_approval(self):
         strong = self.offer("with-source", "ZeroBand", row="z")
         weak = self.offer("text-only", "ZeroBand")  # same exact wording but different decision scope

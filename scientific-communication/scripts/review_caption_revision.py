@@ -226,11 +226,13 @@ def check(args, saved=None, read=read_artifact):
     except READ_ERRORS as exc:
         return dict(result, status="needs_review", detail=str(exc))
     result["checked_sha256"] = revision
-    # Verification of already edited bytes is separate from previewing an unedited target.
+    # An accepted replacement may already be present. Compare it under the SAME
+    # object/worksheet preconditions; recognizing it is a readback, never a preview.
     verify = args.operation == "verify-text"
-    if verify:
-        if choice != "accept":
-            return dict(result, status="needs_review", detail="No accepted proposal for this text check.")
+    if verify and choice != "accept":
+        return dict(result, status="needs_review", detail="No accepted proposal for this text check.")
+    readback = verify or (choice == "accept" and actual["target"][text_key] == proposal["replacement"])
+    if readback:
         target = dict(target, **{text_key: proposal["replacement"]})
     differences = []
     for section, wanted in (("target", target), ("evidence", evidence)):
@@ -242,7 +244,7 @@ def check(args, saved=None, read=read_artifact):
                 differences.append({"binding": section, "field": key, "expected": old, "found": new})
     if differences:
         return dict(result, status="needs_review", differences=differences)
-    if verify:
+    if readback:
         return dict(result, status="replacement_text_matches_selected_scope", readback=actual)
     if choice != "accept":
         return dict(result, status={"defer": "quiet_deferred", "decline": "quiet_declined"}[choice])
@@ -311,7 +313,9 @@ def batch(args):
             # Even identical wording under a weaker evidence scope cannot silently supersede
             # a different, stale accepted proposal. Observational checks are not applications.
             for _, row in group:
-                if row.get("individual_status", row["status"]) == "fresh_preview":
+                if row["operation"] == "recheck" and row.get("individual_status", row["status"]) in {
+                    "fresh_preview", "replacement_text_matches_selected_scope"
+                }:
                     hold(row, "competing_accepted_proposals", group)
     counts = Counter(row["result"]["status"] for row in results)
     attention = [row["item"] for row in results if row["result"]["status"] in {"invalid_input", "needs_review"}]
@@ -332,7 +336,7 @@ def main():
     new.add_argument("--replacement", required=True, help="Exact proposed text.")
     decide = sub.add_parser("decide", help="Record the author's explicit disposition for one saved proposal.")
     decide.add_argument("disposition", choices=CHOICES)
-    preview = sub.add_parser("recheck", help="Reread all selected current artifacts before showing a scoped preview.")
+    preview = sub.add_parser("recheck", help="Reread current artifacts: preview an accepted change still pending, or report its exact text already present.")
     verify = sub.add_parser("verify-text", help="After a separate edit, check exact replacement and dependencies.")
     for cmd in (decide, preview, verify):
         cmd.add_argument("proposal", type=Path)

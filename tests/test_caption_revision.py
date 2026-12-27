@@ -81,7 +81,6 @@ class CaptionRevisionTests(unittest.TestCase):
             (self.svg, 'id="panel-Q7"', 'id="different-panel"'),  # identical visible panel A and wording
             (self.svg, 'id="bench-timing"', 'id="other-figure"'),
             (self.svg, BEFORE, "Shaded interval excludes start-up."),
-            (self.svg, BEFORE, AFTER),  # actual edit is not a fresh preview of the original
             (self.svg, "</svg>", '<g id="panel-Q7"/></svg>'),
             (self.svg, "</svg>", '<text id="capture-note">Duplicate</text></svg>'),
             (self.svg, '<text id="capture-note"', '</g><g id="other"><text id="capture-note"'),
@@ -128,6 +127,22 @@ class CaptionRevisionTests(unittest.TestCase):
             self.assertEqual(self.check(op="verify-text", code=2)["status"], "needs_review")
         self.mutate(self.csv, ",12,19,s,", ",10,19,s,")
         self.assertEqual(self.check(code=2)["status"], "needs_review")
+
+    def test_recheck_recognizes_accepted_text_only_under_all_existing_bindings(self):
+        self.mutate(self.svg, BEFORE, AFTER)
+        report = self.check()
+        expected = self.check(op="verify-text")
+        self.assertEqual(report, dict(expected, operation="recheck"))
+        self.assertNotIn("preview", report)
+        self.assertEqual(report["status"], "replacement_text_matches_selected_scope")
+        for choice in ("defer", "decline"):
+            self.decide(choice)
+            self.assertEqual(self.check(code=2)["status"], "needs_review")
+        self.decide("accept")
+        self.mutate(self.csv, ",12,19,s,", ",12,20,s,")
+        report = self.check(code=2)
+        self.assertEqual(report["status"], "needs_review")
+        self.assertNotIn("readback", report)
 
     def test_receipt_verifies_only_actual_replacement_on_current_bound_pair(self):
         self.assertEqual(self.check(op="verify-text", code=2)["status"], "needs_review")

@@ -86,6 +86,37 @@ class Pairs(unittest.TestCase):
         v=self.go('\n'.join(['We had 2 shells.']*17),'We had 2 shells.','--cohort','shells')
         self.assertEqual(v['sources'][0]['evidence_count'],17);self.assertEqual(len(v['sources'][0]['evidence']),8)
         self.assertFalse(v['compared'])
+    def test_missing_uncertainty_note_is_not_negation_of_a_measured_value(self):
+        args=['--metric','groove span','--condition','glazed face','--unit','mm']
+        note='no uncertainty estimate was reported';left=f'On the glazed face the groove span was 3.8 mm ({note}).'
+        same='On the glazed face the groove span was 3.80 mm (uncertainty not supplied).'
+        v=self.go(left,same,*args,word=True);self.assertEqual(v['status'],'selected_numbers_match')
+        row=v['sources'][0]['evidence'][0];self.assertEqual(row['quote'],left);self.assertEqual(row['tokens'][0]['uncertainty_note'],note)
+        diff=self.go(left,same.replace('3.80','8.3'),*args)
+        self.assertEqual(diff['status'],'reported_numbers_differ');self.assertEqual(diff['differences'][0],dict(field='reported_scalar',left='3.8',right='8.3'))
+        self.assertEqual(self.go(left,'On the glazed face the groove span was 3.8 mm.',*args)['status'],'selected_numbers_match')
+
+    def test_uncertainty_exception_does_not_override_qualified_measurements(self):
+        args=['--metric','groove span','--condition','glazed face','--unit','mm']
+        ordinary='On the glazed face the groove span was 3.8 mm.'
+        for v in [
+            'On the glazed face the groove span was 3.8 mm (not a calibrated value).',
+            'On the glazed face the groove span was 3.8 mm (uncertainty not reported for the target surface).',
+            'Not on the glazed face: groove span was 3.8 mm (no uncertainty estimate was reported).',
+            'On the glazed face the groove span was 3.8 mm or 4.2 mm (no uncertainty estimate was reported).',
+            'On the glazed face the groove span was <3.8 mm (no uncertainty estimate was reported).',
+            'On the glazed face groove span was 3.8 mm/s (no uncertainty estimate was reported).',
+        ]:
+            with self.subTest(v=v):self.assertFalse(self.go(v,ordinary,*args)['compared'])
+        for metric in ('uncertainty estimate','standard error','confidence interval width'):
+            x=f'On the glazed face the {metric} was 3.8 mm (no uncertainty estimate was reported).'
+            self.assertFalse(self.go(x,x,'--metric',metric,'--condition','glazed face','--unit','mm')['compared'])
+
+    def test_uncertainty_note_is_not_a_condition_or_location_selector(self):
+        q='On the glazed face the groove span was 3.8 mm (no uncertainty estimate was reported).'
+        for filters in [('--condition','uncertainty estimate'),('--condition','glazed face','--left-at','was reported')]:
+            with self.subTest(filters=filters):self.assertFalse(self.go(q,q,'--metric','groove span','--unit','mm',*filters)['compared'])
+
     def test_scalar_cannot_borrow_condition_from_opposite_contrast_arm(self):
         args=['--metric','drying lag','--condition','notched tray','--unit','min']
         claim='On the notched tray, drying lag was 9 min.'

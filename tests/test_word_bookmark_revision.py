@@ -182,9 +182,11 @@ class WordBookmarkTests(unittest.TestCase):
         package(self.doc, body=target(AFTER))
         r = self.check("verify-text")
         self.assertEqual(r["readback"]["target"]["paragraph_text"], AFTER)
+        self.assertEqual(self.check(), dict(r, operation="recheck"))
         self.assertEqual(r["readback"]["evidence"]["cells"], {"start_s": "4", "end_s": "11"})
         self.sheet.write_text(self.sheet.read_text().replace(",4,11", ",4,15"))
         self.check("verify-text", code=2)
+        self.check(code=2)
         package(self.doc)
         self.check(code=2)
 
