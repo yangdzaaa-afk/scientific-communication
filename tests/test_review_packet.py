@@ -67,6 +67,24 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(bad.returncode, 2)
         self.assertIn("--point requires", bad.stderr)
 
+    def test_point_match_is_not_approval_of_the_reply(self):
+        self.put("received.md", "Results\nWe included 12 samples in the primary analysis.\n")
+        args = ["--main", "received.md", "--reply", "reply.txt", "--check", "response", "--point", "1", "1"]
+        for extra in ("", " Three other samples lacked a reference measurement."):
+            self.put("reply.txt", "Reviewer 1\nComment 1: How many samples were included and why were others excluded?\n"
+                     "Response: We now state in Results that 12 samples entered the primary analysis." + extra + "\n"
+                     "Reviewer 2\nComment 1: How many?\nResponse: We now state in Results that 17 samples entered the primary analysis.\n")
+            rc, text = self.probe(args, astext=True)
+            self.assertEqual(rc, 0)
+            self.assertIn("Selected reply: answer adequacy not assessed.", text)
+            self.assertIn("R1.1 cohort count 12 (reply line 3; revised main, results, line 2)", text)
+            self.assertNotIn("R2.1", text)
+            _, report = self.probe(args)
+            self.assertEqual(report["findings"], [])
+            self.assertEqual(report["selected_response"]["items"][0]["review"], "manual_answer_review")
+        self.assertNotIn("Selected reply:", self.probe(args[:-3], astext=True)[1])
+        self.assertNotIn("Matched example:", self.probe(args[:-2]+["2","1"], astext=True)[1])
+
     def test_intact_mixed_packet(self):
         e,r=self.probe(self.all);self.assertEqual(e,0);self.assertEqual(r["status"],"no_flags_in_checked_subset")
         self.assertEqual(r["findings"],[]);self.assertEqual({k:v["state"] for k,v in r["coverage"].items()},dict.fromkeys(("response","keys","anchors"),"checked"))

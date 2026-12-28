@@ -293,6 +293,20 @@ def main(argv=None):
                         for k in ("caption","written_legend") if k in c]
             print(name+": "+c["state"]+(" ("+", ".join(metrics)+")" if metrics else "")+
                   (" — "+"; ".join(c.get("limits",[])) if c.get("limits") else ""))
+        if "selected_response" in r:
+            # The full specialist report already contains every card. Keep positive
+            # evidence bounded and separate from findings/exit status.
+            match = next(((i, card) for i in r["selected_response"]["items"]
+                          for card in i.get("statement_evidence", [])
+                          if card["finding"] == "matching_source_token"), None)
+            note = "Selected reply: answer adequacy not assessed."
+            if match:
+                i, card = match
+                source = card["source_evidence"][card["target"] + "_after"][0]
+                note += (f" Matched example: R{i['reviewer']}.{i['comment']} {card['kind'].replace('_', ' ')} "
+                         f"{source['token']} (reply {card['letter_location']}; "
+                         f"revised {card['target']}, {card['section']}, {source['location']}).")
+            print(note)
         for i in r["findings"][:a.limit]:
             print(f"[{i['priority']}] {i['check']}: {i['message']}")
             for v in i["evidence"][:3]:
