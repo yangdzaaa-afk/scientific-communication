@@ -19,6 +19,20 @@ class Pairs(unittest.TestCase):
         self.assertEqual(old,[sha(a),sha(b)]);self.assertIn(run.returncode,(0,2),run.stderr);v=json.loads(run.stdout)
         self.assertEqual(old,[o['sha256'] for o in v['sources']]);self.assertEqual(run.returncode==0,v['status'] in ('selected_numbers_match','selected_descriptions_match'))
         return v
+    def test_sentence_case_condition_cues_keep_the_unit_and_timepoint_distinct(self):
+        args=('--cohort','active samples')
+        self.assertEqual(self.go('At −24 °C, 58 active samples contributed.',
+                                 'at −24 °C, 58 active samples contributed;',
+                                 *args,word=True)['status'],'selected_numbers_match')
+        for left,right in [('After 2 h','After 24 h'),('Before 2 h','After 2 h'),
+                           ('Under 2 MPa','Under 2 mPa'),
+                           ('After 6 h under 10 mPa','after 6 h under 90 mPa')]:
+            with self.subTest(left=left,right=right):
+                result=self.go(f'{left}, 7 active samples contributed.',
+                               f'{right}, 7 active samples contributed.',*args,word=True)
+                self.assertEqual(result['status'],'scope_needs_review')
+                self.assertFalse(result['compared'])
+
     def test_space_separated_compound_unit_cannot_match_its_prefix(self):
         for metric, compound, prefix in (
             ('dynamic viscosity','Pa s','Pa'),

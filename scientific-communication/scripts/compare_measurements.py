@@ -65,11 +65,22 @@ def segments(line):
             refs=list(FIG.finditer(q));scope={fig(x) for x in refs} or ({active} if active else set())
             vague=any(CHAIN.match(q[x.end():]) for x in refs) or bool(re.search(r'\bet al\.|\b(?:their|published) fig|文献中的?图',q,re.I))
             yield q,scope,vague
+NUMERIC_CUE=re.compile(r'(?i:\b(at|under|after|before))\s+('+NUMBER+r')\s*(°C|K|h|min|ms|s|MPa|kPa|Pa)(?![A-Za-z/])')
+
 def groups(q):
     tags={m[1].lower()+':'+m[2] for m in re.finditer(r'(?i:\b(group|arm|lot|batch|site|cohort))\s+([A-Z](?:[-_]?\d+)?|\d+)(?![\w-])',q)}
     tags.update('group:'+m[1] for m in re.finditer(r'(?<![A-Za-z0-9])([A-Z]|\d+)组',q))
-    tags.update(m[1].lower()+':'+m[2]+m[3] for m in re.finditer(r'\b(at|under|after|before)\s+('+NUMBER+r')\s*(°C|K|h|min|ms|s|MPa|kPa|Pa)(?![A-Za-z/])',q))
+    tags.update(m[1].lower()+':'+m[2]+m[3] for m in NUMERIC_CUE.finditer(q))
     return sorted(tags)
+
+def safe_cue_case(left,right):
+    # Never use casing alone to establish comparability if any other wording
+    # changed; the bounded cue inventory cannot understand every condition.
+    def written(q):return {m.groups() for m in NUMERIC_CUE.finditer(q)}
+    def normalized(q):
+        return NUMERIC_CUE.sub(lambda m:m[1].lower()+m[0][len(m[1]):],q).rstrip('.;；。')
+    return written(left)==written(right) or normalized(left)==normalized(right)
+
 def bound(pre,q):return bool(BOUNDS.search(pre.rstrip()) or NEG.search(q))
 def counts(q,sub):
     entity=literal(sub);found=[]
@@ -284,7 +295,7 @@ def analyze(a):
     if cond[0]!=cond[1]:return done('contexts_not_comparable','Different selected conditions: preserve the separate analyses.')
     if any(x['evidence_count']!=1 or len(x['evidence'][0]['tokens'])!=1 for x in s):return done('ambiguous_selection','No unique, directly bound result on each side; inspect context or narrow with --left-at / --right-at.')
     rows=[x['evidence'][0] for x in s]; l,h=[e['tokens'][0] for e in rows]
-    if rows[0]['scope_cues']!=rows[1]['scope_cues']:return done('scope_needs_review','Group/lot IDs or printed numerical condition cues differ or are missing on one side. Establish comparable populations first.')
+    if rows[0]['scope_cues']!=rows[1]['scope_cues'] or not safe_cue_case(rows[0]['quote'],rows[1]['quote']):return done('scope_needs_review','Group/lot IDs or printed numerical condition cues differ or are missing on one side. Establish comparable populations first.')
     if l['unclear'] or h['unclear']:return done('ambiguous_statement','An alternative, bound, compound quantity or unclear panel scope prevents exact comparison.')
     if mode=='metric':
         if any(t['unit']!=a.unit for t in (l,h)):return done('units_not_comparable','The printed units differ from the selected unit; do not compare raw values.')
