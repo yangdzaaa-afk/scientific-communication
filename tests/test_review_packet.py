@@ -29,6 +29,20 @@ class PacketTests(unittest.TestCase):
         q=subprocess.run([sys.executable,"-B",str(SCRIPT),*argv,*([] if astext else ["--json"])],cwd=self.d,capture_output=True,text=True,check=False)
         self.assertEqual(snap(),before)
         return q.returncode,(q.stdout if astext else json.loads(q.stdout))
+    def test_manual_answer_location_is_not_the_reviewer_question(self):
+        self.put("reply.txt", "Reviewer 2\nComment 1: New instrument?\n"
+                 "Response:\nWe have not repeated the experiment.\nThe original result is unchanged.\n"
+                 "Comment 2: External data available?\nResponse: None were collected.\n"
+                 "Comment 3: What about storage?\n")
+        _, report = self.probe(["--check", "response", "--main", "received.md", "--reply", "reply.txt"])
+        cards = [f for f in report["findings"] if f["code"] == "manual_answer_review"]
+        self.assertEqual([[e.get("location") for e in c["evidence"]] for c in cards],
+                         [["line 2", "line 4 – line 5"], ["line 6", "line 7"]])
+        self.assertEqual(cards[0]["evidence"][1]["excerpt"],
+                         "We have not repeated the experiment. The original result is unchanged.")
+        missing = next(f for f in report["findings"] if f["code"] == "missing_response")
+        self.assertEqual([e["location"] for e in missing["evidence"]], ["line 8"])
+
     def test_intact_mixed_packet(self):
         e,r=self.probe(self.all);self.assertEqual(e,0);self.assertEqual(r["status"],"no_flags_in_checked_subset")
         self.assertEqual(r["findings"],[]);self.assertEqual({k:v["state"] for k,v in r["coverage"].items()},dict.fromkeys(("response","keys","anchors"),"checked"))

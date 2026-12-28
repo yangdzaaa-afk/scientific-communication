@@ -151,7 +151,7 @@ def run(args):
                         add("check_first", "missing_response", label+": no response text in recognized section.", [letter])
                     elif i["review"] == "manual_answer_review" and not i.get("statement_evidence"):
                         add("inspect", "manual_answer_review", label+": assess the actual answer; no bound revision quotation.",
-                            [letter, ref(args.reply,i["letter_location"],i["response_text"])])
+                            [letter, ref(args.reply,i["response_location"],i["response_text"])])
                     for card in i.get("statement_evidence",[]):
                         result=card["finding"]
                         if result=="matching_source_token": continue

@@ -397,6 +397,9 @@ def audit(letter, docs, points=()):
             prev_line = line if line.rstrip().endswith((":", "：")) else ""
         item["review"] = ("missing_response" if not lines else
                           "check_quotations_and_answer" if item["checks"] else "manual_answer_review")
+        if item["review"] == "manual_answer_review":
+            start, end = lines[0][0], lines[-1][0]
+            item["response_location"] = start if start == end else f"{start} – {end}"
         del item["entered_response"]
     point_count = len(items)
     if wanted:
