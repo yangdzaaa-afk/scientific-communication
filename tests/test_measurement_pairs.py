@@ -33,6 +33,23 @@ class Pairs(unittest.TestCase):
                 self.assertEqual(result['status'],'scope_needs_review')
                 self.assertFalse(result['compared'])
 
+    def test_identical_count_can_belong_to_distinct_written_symbol_conditions(self):
+        args=('--cohort','ash specimens')
+        stem='In the second batch, 3 ash specimens were loaded at '
+        for a,b in [(stem+'0.1 Hz.',stem+'10.0 Hz.'),('Under 100 mPa, 3 ash specimens were retained.',
+                                  'under 150 mPa, 3 ash specimens were retained.'),
+                    (stem+'1 kHz.',stem+'1 Hz.')]:
+            v=self.go(a,b,*args,word=True)
+            self.assertEqual(v['status'],'scope_needs_review')
+            self.assertFalse(v['compared'])
+            self.assertEqual(v['literal_condition_difference']['written_count'],'3')
+        for a,b in [(stem+'10.00 Hz.',stem+'10 Hz.'),
+                    ('The instrument sampled at 20 Hz; 3 ash specimens were loaded.',
+                     'The instrument sampled at 50 Hz; 3 ash specimens were loaded.'),
+                    ('3 ash specimens were retained and the camera ran at 30 Hz.',
+                     '3 ash specimens were retained and the camera ran at 60 Hz.')]:
+            self.assertEqual(self.go(a,b,*args)['status'],'selected_numbers_match')
+
     def test_space_separated_compound_unit_cannot_match_its_prefix(self):
         for metric, compound, prefix in (
             ('dynamic viscosity','Pa s','Pa'),

@@ -81,6 +81,32 @@ def safe_cue_case(left,right):
         return NUMERIC_CUE.sub(lambda m:m[1].lower()+m[0][len(m[1]):],q).rstrip('.;；。')
     return written(left)==written(right) or normalized(left)==normalized(right)
 
+# A lexical guard, not a table of units. Restrict this to symbol-like, directly
+# attached written conditions on two otherwise matching cohort statements.
+OPAQUE_CUE=re.compile(r'(?i:\b(at|under|after|before))\s+('+NUMBER+r')\s*([A-Za-zµμΩ°%][A-Za-zµμΩ°%/⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺·]*)' + r'(?![\w/⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺·])')
+def opaque_cohort_slot(quote,token):
+    start=quote.find(token)
+    if start<0:return None
+    slots=[]
+    for m in OPAQUE_CUE.finditer(quote):
+        # Opaque symbols like Hz or mPa are not converted or equated. Words
+        # such as “sites” are not quantity symbols on spelling alone.
+        if NUMERIC_CUE.fullmatch(m[0]) or not any(c.isupper() or c in 'µμΩ°%' for c in m[3]):continue
+        pre=quote[:m.start()].strip();tail=quote[m.end():].strip()
+        if m.end()<=start:
+            # Opening condition, optionally following a recognized condition;
+            # no background clause may intervene before the counted entity.
+            if pre and not NUMERIC_CUE.fullmatch(pre):continue
+            if quote[m.end():start].strip() not in ('',',','，',':'):continue
+        else:
+            gap=quote[start+len(token):m.start()].strip()
+            if (m.start()<start+len(token) or tail.strip('.;；。') or
+                not re.fullmatch(r'(?:[A-Za-z-]+(?:\s+[A-Za-z-]+){0,2})?',gap) or
+                re.search(r'\b(and|but|or|whereas|while|with|using)\b',gap,re.I)):continue
+        frame=quote[:m.start()]+m[1].lower()
+        slots.append((frame,tail.rstrip('.;；。'),m[0],Decimal(m[2].replace('−','-')),m[3]))
+    return slots[0] if len(slots)==1 else None
+
 def bound(pre,q):return bool(BOUNDS.search(pre.rstrip()) or NEG.search(q))
 def counts(q,sub):
     entity=literal(sub);found=[]
@@ -310,6 +336,11 @@ def analyze(a):
             if arms:row['contrast_evidence']=arms
         if any('contrast_evidence' in row for row in rows):
             return done('scope_across_contrast','The selected condition or locator and the '+('count' if mode=='cohort' else 'metric/value')+' could not be bound to the same explicit contrast arm. Check which population or condition the source actually describes; do not compare the numbers yet.')
+    if mode=='cohort' and Decimal(l['value'])==Decimal(h['value']):
+        u,v=(opaque_cohort_slot(row['quote'],tok['token']) for row,tok in zip(rows,(l,h)))
+        if u and v and u[:2]==v[:2] and u[3:]!=v[3:]:
+            r['literal_condition_difference']={'left':u[2],'right':v[2],'written_count':l['value']}
+            return done('scope_needs_review','The selected count agrees, but its directly attached written quantity differs. Check the specimen groups and conditions in the source; no unit conversion was attempted.')
     if mode=='metric' and a.unit=='%':
         left,right=l.get('count_basis'),h.get('count_basis')
         if (left is None)!=(right is None):
