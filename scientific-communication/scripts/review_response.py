@@ -43,6 +43,13 @@ class Source:
         # split/join in spaces() folds exactly the Unicode whitespace matched by
         # \s+. Match the original paragraph instead of copying every paragraph
         # for every quote. Its longest literal word is a necessary cheap filter.
+        # Do not locate a different unit/species by dropping an attached script
+        # (e.g. cm in cm², or the final O of H₂O). Keep Unicode and Word identical.
+        scripts = "⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉⁺⁻₊₋"
+        if (q[0].isascii() and q[0].isalnum()) or q[0] in scripts:
+            pre += f"(?<![{scripts}])"
+        if (q[-1].isascii() and q[-1].isalnum()) or q[-1] in scripts:
+            post += f"(?![{scripts}])"
         words = q.split(" ")
         needle = max(words, key=len)
         pattern = re.compile(pre + r"\s+".join(map(re.escape, words)) + post)

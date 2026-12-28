@@ -97,6 +97,17 @@ class ResponseAudit(unittest.TestCase):
         items=self.check(letter,main)["items"]
         self.assertEqual([i["checks"][0]["locations"]["main_after"] for i in items],
                          [["line 2"],["line 5"],["line 8"]])
+    def test_quote_does_not_drop_attached_unicode_unit_or_species_suffix(self):
+        quotes = ('The area was 3 cm', 'Water was H', 'O', 'Units: g m⁻',
+                  'The area was 3 cm²', 'Water was H₂O', 'Units: g m⁻² d⁻¹')
+        body = 'The area was 3 cm². Water was H₂O. Units: g m⁻² d⁻¹.'
+        letter = self.txt('reply.txt', 'Reviewer 4\nComment 2: Where?\nResponse:\n'+'\n'.join(
+            'The revised manuscript now reads: “'+q+'”' for q in quotes))
+        for main in (self.txt('main.txt',body), docx(self.tmp/'main.docx',p(body))):
+            checks = self.check(letter,main,'--point','4','2')['items'][0]['checks']
+            self.assertEqual([(c['quote'],c['finding']) for c in checks],
+                             list(zip(quotes,['not_located_in_target']*4+['located_no_before_copy']*3)))
+
     def test_numbered_prose_quote_with_a_sentence_period_stays_in_the_manuscript(self):
         q="The final sample count was 24"
         letter=docx(self.tmp/"reply.docx",p("Reviewer 1")+p("Comment 1: State the final count.")+
