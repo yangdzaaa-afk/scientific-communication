@@ -32,6 +32,8 @@ Leavitt 的线性与对数周期图让人看到不同细节，**不是两次独�
 
 [打开 Word 讲稿](docs/examples/files/racetrack-writing.docx) · [下载可编辑 PPT](docs/examples/files/racetrack-opening.pptx) · [说明与原始出处](docs/examples/README.md#racetrack)
 
+[投稿实务：图 1 和表 1 都显示“1”，Word 怎样区分？](docs/examples/README.md#plos-one)
+
 <a id="start"></a>
 ## 试一句
 

@@ -2,7 +2,7 @@
 
 [返回科研表达首页](../../README.md)　·　[01 单件达标](#cup)　·　[02 双图取舍](#leavitt)　·　[03 观察与解释](#racetrack)
 
-这些文件展示从证据到具体文字、图注或图组的过程。三例均非用户来稿：一例完全虚构，另外两例基于有明确出处的开放文献。实际 Word 或图表编辑可由配套绘图 Skill 或其他工具完成，科研表达 Skill 本身不承诺改写所有 DOCX 对象。[任务与工具](../usage.md)
+这些文件展示从证据到具体文字、图注或图组的过程。以下三份编辑校样均非用户来稿：一例完全虚构，另外两例基于有明确出处的开放文献。实际 Word 或图表编辑可由配套绘图 Skill 或其他工具完成，科研表达 Skill 本身不承诺改写所有 DOCX 对象。[任务与工具](../usage.md)
 
 <a id="cup"></a>
 ## 01　阈值按单件判断，不按组均判断
@@ -50,5 +50,29 @@
 **来源与改编：**R. D. Norris, J. M. Norris, R. D. Lorenz, J. Ray & B. Jackson (2014), [*Sliding Rocks on Racetrack Playa, Death Valley National Park: First Observation of Rocks in Motion*](https://doi.org/10.1371/journal.pone.0105948)，图 1、图 8、[补充表 S2](https://doi.org/10.1371/journal.pone.0105948.s002)。原刊 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；本例重新分箱、绘制剖面及撰写图文，未沿用原摄影片段。
 
 **English:** The two first GPS motion records are six seconds apart. The later video and stationary stones are separate evidence; neither the timing nor the drawing measures the force.
+
+<a id="plos-one"></a>
+## 投稿实务：把主图移出 Word，保住两处“1”
+
+[打开整理后的主文](plos-reflow/after/Main.docx) · [对照补充表 S1 Table](plos-reflow/after/S1_Table.docx)
+
+<a href="plos-reflow/after/Main.docx"><img src="plos-reflow/page-2.png" width="560" alt="合成主稿第二页局部：正文首引 Fig 1 后是图注，随后引用 Table 1、表题、原生表格和表注。"></a>
+
+这份合成节选中，三根薄膜试条各有三个读数。移出主图不改变解释：连点线不是回归，九次读数也不是九根试条。按 [PLOS One 的研究文章投稿说明](https://journals.plos.org/plosone/s/submission-guidelines)整理后，主稿第 2 页的 Fig 1 图注跟在首次引用段后，Table 1 的表题在表上。两个编号都显示为“1”，Word 字段仍各自指向图或表；原生分式与科学上下标保留。补充表提到主图用的是文字，不是跨文件字段。
+
+<details><summary>恢复到旧工作稿</summary>
+
+保留此目录结构，使用随例的[脚本](plos-reflow/undo.py)和[逆补丁](plos-reflow/inverse-delta.zip)：
+
+```sh
+cd docs/examples/plos-reflow
+python undo.py inverse-delta.zip after recovered
+```
+
+`recovered` 须不存在。两份输出与整理前的合成工作稿逐字节相同；输入文件一旦改变，脚本会拒绝操作。它不是 Word 的“撤销”或“拒绝修订”。为便于复演，此处仅收录两份整理稿及恢复所需的文件，不含单独投稿用的 TIFF，不是完整投稿包，也不代表桌面 Word 验收。
+
+</details>
+
+**English:** Both references display “1”, but one targets the figure and the other the table. The two Word files and the reversible example show the difference.
 
 **检查边界。** 实物经云端渲染与独立结构/科学核对；无桌面 PowerPoint、Word 或 Zotero 刷新认证。标签、书签、图注命中不等于科学结论或整套稿件已通过。
