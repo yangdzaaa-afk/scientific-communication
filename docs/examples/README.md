@@ -1,15 +1,19 @@
-# 三个编辑判断｜Three editorial decisions
+# 校样档案｜Casebook
 
-这些文件展示从证据到具体文字、图注或图组的过程。三例均非用户来稿：一例完全虚构，另外两例基于有明确出处的开放文献。实际 Word 或图表编辑可由配套绘图 Skill 或其他工具完成，科研表达 Skill 本身不承诺改写所有 DOCX 对象。[返回首页](../../README.md) · [任务与工具](../usage.md)
+[返回科研表达首页](../../README.md)　·　[01 单件达标](#cup)　·　[02 双图取舍](#leavitt)　·　[03 观察与解释](#racetrack)
+
+这些文件展示从证据到具体文字、图注或图组的过程。三例均非用户来稿：一例完全虚构，另外两例基于有明确出处的开放文献。实际 Word 或图表编辑可由配套绘图 Skill 或其他工具完成，科研表达 Skill 本身不承诺改写所有 DOCX 对象。[任务与工具](../usage.md)
 
 <a id="cup"></a>
-## 1. 阈值按单件判断，不按组均判断
+## 01　阈值按单件判断，不按组均判断
+
+<a href="files/cup-main-redline.docx"><img width="480" src="previews/cup-threshold.png" alt="合成试片 H3 校正前后通量对单件上限 4.00 的比较。"></a>
 
 **给 Agent 的话：**“面积记录改了一行。请查哪些结论必须一起改，以及哪些解释仍然不成立。”
 
-| 可核的改变 | 不应跟着改变的内容 |
-| --- | --- |
-| 合成试片 H3：24 h 净增重仍为 1.14 mg；暴露面积 3.00 → 2.50 cm²。24 h 表观通量由 3.80 升至 4.56 g m⁻² d⁻¹，超过单件上限 4.00。 | 其余五件不变。高湿组三件的均值从 3.60 到 3.85，仍低于上限，但不能据此宣布所有单件合格；该实验也未测溶胀。 |
+**只改这一行。** 合成试片 H3 的 24 h 净增重仍为 1.14 mg；暴露面积由 3.00 修正为 2.50 cm²，24 h 表观通量由 3.80 升至 4.56 g m⁻² d⁻¹，超过单件上限 4.00。
+
+**其余不动。** 另外五件不变。高湿组三件的均值从 3.60 变为 3.85，仍低于上限，却不能据此宣布所有单件合格。此实验也未测溶胀。
 
 原稿写所有六件达标；改稿写 **50% RH 三件达标，85% RH 三件中两件达标**。[打开主文红线](files/cup-main-redline.docx)可在 Word 中逐项核对本轮主文的四对文字修订。图另行替换，拒绝文字修订不能恢复旧图；原作者那对无关的修订仍保持待定。正文内的图是渲染图，不是可编辑数据图。
 
@@ -18,7 +22,9 @@
 **English:** One area correction reverses the verdict for one specimen. The group mean did not cross the limit; the original claim that every specimen passed still had to change.
 
 <a id="leavitt"></a>
-## 2. 同一批点画两次，是为了做一个比较
+## 02　同一批点画两次，是为了做一个比较
+
+<a href="files/leavitt-editorial.docx"><img width="560" src="previews/leavitt-period-axes.png" alt="亮相与暗相的同一批视星等读数分别按线性和对数周期排列。"></a>
 
 **给 Agent 的话：**“帮我把四个工作面板分配给正文、补充图和组会。不要为了显得新颖拆散作者的论证。”
 
@@ -31,7 +37,9 @@
 **English:** Keep the author's linear/log comparison together. Move the amplitude and residual detail to supporting material; compact the talk without implying a second independent dataset.
 
 <a id="racetrack"></a>
-## 3. 仪器记录运动；推石机制是解释
+## 03　仪器记录运动；推石机制是解释
+
+<a href="files/racetrack-opening.pptx"><img width="480" src="previews/racetrack-ice-push.png" alt="水、薄冰、石块与泥面的原生示意图预览。"></a>
 
 **给 Agent 的话：**“用论文里的一个可核问题开组会。把 GPS 测到了什么、作者如何解释，以及什么还不知道说清楚。”
 
