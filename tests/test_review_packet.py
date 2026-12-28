@@ -43,6 +43,30 @@ class PacketTests(unittest.TestCase):
         missing = next(f for f in report["findings"] if f["code"] == "missing_response")
         self.assertEqual([e["location"] for e in missing["evidence"]], ["line 8"])
 
+    def test_one_mixed_command_retains_the_selected_specialist_report(self):
+        self.put("reply.txt", "Reviewer 1\nComment 1: First change?\nResponse: Not done.\n"
+                 "Comment 2: Timing?\nResponse: The revised manuscript now reads: “The ribbons were dried for 9 h.”\n")
+        args = ["--main", "received.md", "--previous-main", "draft.md", "--captions", "captions.txt", "--reply", "reply.txt"]
+        rc, narrow = self.probe(args + ["--point", "1", "2"])
+        _, full = self.probe(args)
+        self.assertNotIn("selected_response", full)
+        self.assertEqual(narrow["coverage"]["anchors"], full["coverage"]["anchors"])
+        self.assertEqual(narrow["coverage"]["response"]["points"], 1)
+        self.assertIn("1 other letter item(s) not checked", str(narrow["coverage"]["response"]["limits"]))
+        old = subprocess.check_output([sys.executable, "-B", str(SCRIPT.with_name("review_response.py")),
+                 "reply.txt", "--main-after", "received.md", "--main-before", "draft.md",
+                 "--point", "1", "2", "--json"], cwd=self.d, text=True)
+        self.assertEqual(narrow["selected_response"], json.loads(old))
+        self.assertEqual((rc,narrow["findings"]), (0, []))
+        _, missing = self.probe(args + ["--point", "3", "1"])
+        self.assertEqual(missing["coverage"]["response"]["state"], "unavailable")
+        self.assertEqual(missing["coverage"]["anchors"], full["coverage"]["anchors"])
+        self.assertNotIn("selected_response", missing)
+        bad = subprocess.run([sys.executable, "-B", str(SCRIPT), *args, "--check", "anchors", "--point", "1", "2"],
+                             cwd=self.d, capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("--point requires", bad.stderr)
+
     def test_intact_mixed_packet(self):
         e,r=self.probe(self.all);self.assertEqual(e,0);self.assertEqual(r["status"],"no_flags_in_checked_subset")
         self.assertEqual(r["findings"],[]);self.assertEqual({k:v["state"] for k,v in r["coverage"].items()},dict.fromkeys(("response","keys","anchors"),"checked"))

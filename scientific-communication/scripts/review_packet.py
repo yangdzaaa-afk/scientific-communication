@@ -53,6 +53,7 @@ def run(args):
     if not selected: selected = {k for k, v in requested.items() if v}
     cov = {k: {"state": "not_selected" if args.check else "not_supplied"} for k in CHECKS}
     items = []
+    selected_response = None
     # Only current DOCX inputs consumed by both checks; not a global cache or a
     # shared paragraph extractor. In particular, response still reads table cells.
     shared = {p for p in (args.main,args.si) if p and p.suffix.lower()==".docx"} if args.reply and {"anchors","response"} <= selected else set()
@@ -131,7 +132,14 @@ def run(args):
                 c["files_supplied"]=[str(args.reply),*(str(p) for p in paths.values())]
                 distinct([args.reply, *paths.values()])
                 import review_response as response
-                r = response.audit(response.source(args.reply), {k:response_input(p) for k,p in paths.items()})
+                points = args.point or ()
+                if points:
+                    c["requested_points"] = points
+                r = response.audit(response.source(args.reply), {k:response_input(p) for k,p in paths.items()}, points)
+                if points:
+                    selected_response = r
+                    c["limits"].append("Reply scope: " + ", ".join(f"R{x}.{y}" for x,y in points) +
+                                       f"; {r['selection']['other_letter_items_not_checked']} other letter item(s) not checked.")
                 c["points"] = len(r["items"]); c["quotes"] = sum(len(i["checks"]) for i in r["items"])
                 c["statements"] = sum(len(i.get("statement_evidence",[])) for i in r["items"])
                 if not (c["quotes"] or c["statements"]):
@@ -248,7 +256,8 @@ def run(args):
     status=("review_required" if any(i["priority"]!="coverage" for i in items) else
             "incomplete" if blocked or not selected else "no_flags_in_checked_subset")
     return {"status":status,"coverage":cov,"counts":dict(Counter(i["priority"] for i in items)),
-            "findings":items,"not_assessed":UNASSESSED,"boundary":LIMITS}
+            "findings":items,"not_assessed":UNASSESSED,"boundary":LIMITS,
+            **({"selected_response": selected_response} if selected_response is not None else {})}
 
 
 class Once(argparse.Action):
@@ -264,9 +273,13 @@ def main(argv=None):
         p.add_argument("--"+key,type=Path,metavar="FILE",action=Once)
     p.add_argument("--captions",type=Path,action="append",metavar="FILE",help="caption sheet(s) for text anchors; repeat for separate files")
     p.add_argument("--check",action="append",choices=CHECKS,help="explicit check, repeat if needed; otherwise infer from supplied roles")
+    p.add_argument("--point",nargs=2,action="append",metavar=("REVIEWER","COMMENT"),
+                   help="Check only this exact numbered response; other selected checks keep their full scope.")
     p.add_argument("--limit",type=int,default=8,help="default text finding limit; --json retains all compact findings")
     p.add_argument("--json",action="store_true")
     a=p.parse_args(argv)
+    if a.point and (not a.reply or (a.check and "response" not in a.check)):
+        p.error("--point requires --reply and a selected response check")
     if a.limit<1: p.error("--limit must be positive")
     if not any(getattr(a,k) for k in ("main","si","captions","reply","previous_main","previous_si","key_source","key_caption","legend_svg")) and not a.check:
         p.error("supply the available file roles, or explicitly select a check")
