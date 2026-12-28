@@ -15,6 +15,34 @@ def codes(report):
     return [x["code"] for x in report["findings"]]
 
 class FigureKeyTests(unittest.TestCase):
+
+    def test_oriented_lines_in_an_independent_explicit_key(self):
+        src = "Fig. 3(a): Gray vertical lines mark exposure; gray horizontal lines mark the limit."
+        cap = "Figure 3a: Horizontal grey lines indicate exposure; vertical grey lines indicate the limit."
+        r = K.compare(src, cap)
+        self.assertEqual([(f["key"], f["code"]) for f in r["findings"]],
+                         [("vertical gray line", "assigned_another_key_meaning"),
+                          ("horizontal gray line", "assigned_another_key_meaning")])
+        mixed = "(a) Red circles denote the specimen. The dashed vertical line marks the endpoint."
+        r = K.compare(mixed, mixed.replace("endpoint", "origin"))
+        self.assertEqual(codes(r), ["literal_match", "wording_needs_review"])
+
+    def test_directions_never_become_unconditional_by_dropping_context(self):
+        for src, cap in [
+            ("Figure 3. Only below freezing:\nVertical dashed lines mark onset.",
+             "Figure 3. Only above freezing:\nVertical dashed lines mark onset."),
+            ("Dashed vertical lines indicate times shown in Fig. 4.",
+             "Dashed vertical lines indicate times shown in Fig. 7."),
+            ("(a, c) Time series. The horizontal line denotes the mean.",
+             "(b, d) Time series. The horizontal line denotes the mean."),
+            ("Blue (raw), red (corrected). A vertical line denotes the endpoint.",
+             "Blue (corrected), red (raw). A vertical line denotes the endpoint."),
+        ]:
+            with self.subTest(source=src):
+                r = K.compare(src, cap)
+                self.assertEqual(r["status"], "review_required")
+                self.assertFalse(any(f["code"] == "literal_match" for f in r["findings"]))
+
     def test_crossover_is_proven_against_other_source_binding_not_an_nlp_guess(self):
         original = "(a) Open triangles denote inlet; filled triangles denote outlet."
         actual = "(a) Filled triangles denote inlet; open triangles denote outlet."

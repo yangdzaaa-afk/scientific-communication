@@ -14,7 +14,12 @@ GLOBAL, UNSCOPED = "all panels", "unscoped"
 COLOR = r"black|white|red|green|blue|gray|grey|orange|purple|yellow|amber|teal|cyan|magenta|brown|pink|violet|navy|gold|maroon|turquoise"
 ADJ = rf"open|filled|hollow|solid|dashed|dotted|dash[- ]dotted|dash[- ]dot|double|single|thick|thin|{COLOR}"
 NOUN = r"circles?|squares?|triangles?|diamonds?|dots?|stars?|hexagons?|pentagons?|arrows?|lines?|curves?|bars?|box(?:es)?"
-EN = rf"(?:(?:(?:{ADJ})\s+){{1,3}}(?:{NOUN})|asterisks?|daggers?|double daggers?)"
+# Orientation is a separate literal line attribute; absence is not a wildcard.
+AXES = ("horizontal", "vertical")
+AXIS = "(?:" + "|".join(AXES) + ")"
+DIRECTED_LINE = rf"(?:(?:{ADJ})\s+{AXIS}|{AXIS}(?:\s+(?:{ADJ}))?)\s+lines?"
+DIRECTED = re.compile(rf"\b{DIRECTED_LINE}\b", re.I)
+EN = rf"(?:{DIRECTED_LINE}|(?:(?:{ADJ})\s+){{1,3}}(?:{NOUN})|asterisks?|daggers?|double daggers?)"
 ZH = r"(?:(?:空心|实心|黑色|白色|红色|绿色|蓝色|灰色|橙色|紫色|黄色|琥珀色|青色|棕色|粉色|品红色|粗|细|双|单|虚线|实线|点线){1,3}(?:圆点|圆圈|三角形|方块|菱形|箭头|曲线|线条)|虚线|实线|点线|星号)"
 GLYPH = r"[○●△▲□■◇◆*†‡]"
 KEY = rf"(?:{EN}|{ZH}|{GLYPH})"
@@ -39,6 +44,9 @@ CANON = {
 def cue(s):
     s = " ".join(s.lower().split())
     s = re.sub(r"es$", "", s) if s.endswith("boxes") else re.sub(r"s$", "", s)
+    parts = s.split()
+    if len(parts) >= 3 and parts[-1] == "line" and parts[-2] in AXES:
+        s = " ".join([parts[-2], *parts[:-2], "line"])
     return CANON.get(s, s.replace("grey ", "gray "))
 
 def literal(s):
@@ -84,8 +92,53 @@ def cross_layer_identity(source,caption,legend):
         return {"code":"scope_unresolved","caption":c[:1],"written_legend":l[:1],
                 "detail":"The caption and SVG cite different leading figure identifiers. Check the intended artifact before using the mark matches."}
 
+PAIR_SEP = re.compile(rf"[,，]\s*(?:and\s+|且|并且)?(?=(?:(?:the|a|an)\s+)?{KEY}\s*{VERB})", re.I)
+
+
+def complete_key_row(chunks):
+    """Only compare new directional keys on rows exhausted by explicit assertions.
+
+    Free prose, a leftover figure number, or a parenthetical aside is not an
+    independently scoped key. It must not disappear in a green comparison.
+    """
+    for raw in chunks:
+        raw = raw.strip()
+        if not raw:
+            continue
+        prefix = SINGLE.match(raw) or GLOBAL_START.match(raw)
+        body = raw[prefix.end():] if prefix else raw
+        if MULTI.match(raw) or any(c in body for c in "()（）?？"):
+            return False
+        if not all(PAIR.fullmatch(s.strip()) for s in PAIR_SEP.split(body)):
+            return False
+    return True
+
+
+def unresolved_direction_context(text):
+    """A qualified preceding row must not silently turn a direction into a global fact."""
+    if not DIRECTED.search(text):
+        return None
+    for i, original in enumerate(text.splitlines(), 1):
+        line = original.strip()
+        if not line:
+            continue
+        if FIG_LEAD.match(line):
+            h = FIG_HEAD.match(line)
+            if h:
+                line = h["body"].strip()
+                if not line or KEY_HEADING.fullmatch(line):
+                    continue
+        if not complete_key_row(CLAUSE_END.split(line)):
+            return {"line":i,"scope":"unresolved","quote":original.strip(),
+                    "reason":"directional line context is not an independent excerpt of complete key declarations"}
+    return None
+
+
 def declarations(text):
     result, pending = [], []
+    direction_context = unresolved_direction_context(text)
+    if direction_context:
+        pending.append(direction_context)
     section = UNSCOPED
     fresh_heading = False
     for i, line in enumerate(text.splitlines(), 1):
@@ -147,12 +200,14 @@ def declarations(text):
                     section = scope = None
                     continue
                 if scope is not None:
-                    pairs = re.split(rf"[,，]\s*(?:and\s+|且|并且)?(?=(?:(?:the|a|an)\s+)?{KEY}\s*{VERB})", raw_clause, flags=re.I)
+                    pairs = PAIR_SEP.split(raw_clause)
                     for segment in pairs:
                         segment = segment.strip()
                         if not segment or re.fullmatch(GLYPH, segment):
                             continue  # A plotted standalone mark is not another definition.
                         match = PAIR.fullmatch(segment)
+                        if match and direction_context and DIRECTED.fullmatch(match["key"]):
+                            continue  # Report once with the complete original context above.
                         if match:
                             value = literal(match["value"])
                             if DANGLING_COMPARISON.search(value):
