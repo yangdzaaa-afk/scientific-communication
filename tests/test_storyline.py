@@ -126,4 +126,50 @@ class StoryTests(unittest.TestCase):
         self.assertEqual(len(checks),1);self.assertFalse(checks[0]['outside_order_span'])
         self.assertIsNone(checks[0]['before']);self.assertEqual(checks[0]['after']['id'],b['id'])
 
+    def test_crossed_questions_with_missing_reverse_links(self):
+        self.p.write_text('冷却能缩短延迟吗？能延长寿命吗？\n\n记录启动延迟，跟踪循环次数。延迟减少三秒（图1）。可能源于热漂移。冷却缩短延迟并延长寿命。', encoding='utf8')
+        old = self.p.read_bytes()
+        a,b = [p['id'] for p in self.runcli()['inventory']]
+        args = ['--chains','--question','冷却的两项承诺是否成立？']
+        for role, point, phrase in [
+                ('甲:question',a,'冷却能缩短延迟吗？'), ('乙:question',a,'能延长寿命吗？'),
+                ('甲:method',b,'记录启动延迟'), ('乙:method',b,'跟踪循环次数'),
+                ('甲:result',b,'延迟减少三秒'), ('甲:interpretation',b,'可能源于热漂移'),
+                ('甲:conclusion',b,'冷却缩短延迟'), ('乙:conclusion',b,'延长寿命。')]:
+            args.extend(['--quote',role,point,phrase])
+        report = self.runcli(*args)
+        self.assertEqual(report['overlapping_path_numbers'],[])
+        self.assertIsNone(report['chains']['甲']['first_unbound'])
+        second = report['chains']['乙']
+        self.assertEqual(second['first_unbound'],'result')
+        self.assertEqual(second['first_unbound_from_conclusion'],'interpretation')
+        self.assertEqual(second['path_numbers'],dict(question=[2],method=[4],result=[],interpretation=[],conclusion=[8]))
+        self.assertEqual(report['reader_path'][7]['location'],'line 3')
+        plain = subprocess.check_output([sys.executable,'-B',str(SCRIPT),str(self.p),*args],text=True)
+        self.assertIn('乙: question 2 → method 4 → result — → interpretation — → conclusion 8',plain)
+        self.assertEqual(self.p.read_bytes(),old)
+        self.p.write_bytes(old+b'\n')
+        self.assertIn('stale',self.runcli(*args,bad=True))
+
+    def test_shared_spans_and_separate_si_not_notes(self):
+        si = self.root/'support.txt'
+        si.write_text('The warm trial had a missing sample.')
+        args = ['--notes',self.n,'--si',si]
+        m = self.runcli(*args)['inventory']
+        args += ['--chains','--question','Does the effect persist?',
+                 '--beat','A:result',m[4]['id'],'--beat','A:result',m[-1]['id'],
+                 '--quote','B:method',m[4]['id'],'at 4 °C.']
+        r = self.runcli(*args)
+        self.assertEqual(r['overlapping_path_numbers'],[[1,3]])
+        self.assertEqual(r['chains']['A']['path_numbers']['result'],[1,2])
+        self.assertEqual(r['chains']['B']['first_unbound'],'question')
+        self.assertEqual(r['reader_path'][1]['source'],'S1.')
+        for role, point in [(' :result',4),('A\u200b:result',4),('A:results',4),('A:result',4),
+                            ('A:method',3),('A:method',-2)]:
+            with self.subTest(role=role,point=point):
+                self.runcli(*args,'--beat',role,m[point]['id'],bad=True)
+        self.runcli('--chains',bad=True)
+        self.runcli(*args,'--question','\u200b',bad=True)
+        self.runcli(*args,'--order',m[4]['id']+','+m[5]['id'],bad=True)
+
 if __name__=='__main__':unittest.main()

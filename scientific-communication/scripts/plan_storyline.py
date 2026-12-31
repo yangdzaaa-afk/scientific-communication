@@ -236,6 +236,54 @@ def outline(files,points,omitted,question,beats,order,full=False,section=None,fi
     return result
 
 
+STAGES = ('question', 'method', 'result', 'interpretation', 'conclusion')
+
+
+def trace_chains(report):
+    """Index explicitly assigned passages, never infer a link from proximity."""
+    if not report['reader_path'] or report['order_preview']:
+        raise ValueError('--chains needs beats or quotes and no reorder')
+    def visible(text):
+        return any(c.isprintable() and not c.isspace() for c in text)
+    if not visible(report['reader_question']):
+        raise ValueError('provide a visible reader question')
+    roles = {f['source']: f['role'] for f in report['sources']}
+    groups, spans, overlaps = {}, {}, []
+    for number, item in enumerate(report['reader_path'], 1):
+        name, _, stage = item['proposed_role'].partition(':')
+        if not re.fullmatch(r'\w+', name) or stage not in STAGES:
+            raise ValueError('expected KEY:stage, e.g. A:result; stages: ' + ', '.join(STAGES))
+        if roles[item['source']] == 'author_note':
+            raise ValueError('author notes cannot supply a submitted chain link')
+        if item['kind'] == 'heading' and stage not in ('question', 'conclusion'):
+            raise ValueError('use a passage, not a heading, for ' + stage)
+        cells = groups.setdefault(name, {s: [] for s in STAGES})
+        quote = item.get('selected_quote', {})
+        lo, hi = quote.get('start_char', 0), quote.get('end_char_exclusive', len(item['text']))
+        if not visible(item['text'][lo:hi]):
+            raise ValueError('select visible source text')
+        previous = spans.setdefault(item['id'], [])
+        for start, end, other in previous:
+            if start < hi and lo < end:
+                overlaps.append([other, number])
+                if other in cells[stage] and (start, end) == (lo, hi):
+                    raise ValueError('duplicate selection within ' + item['proposed_role'])
+        previous.append((lo, hi, number))
+        cells[stage].append(number)
+
+    report['chains'] = {}
+    for name, cells in groups.items():
+        missing = [s for s in STAGES if not cells[s]]
+        report['chains'][name] = {
+            'path_numbers': cells,
+            'first_unbound': missing[0] if missing else None,
+            'first_unbound_from_conclusion': missing[-1] if missing else None,
+        }
+    report['overlapping_path_numbers'] = overlaps
+    report['scope'] += (' Chain numbers index reader_path from 1. Unbound means not selected, not absent;'
+                        ' shared text is not independent evidence. Check scientific fit in both directions.')
+
+
 def readable(r):
     out=[r['scope']];out.extend(f"{f['source']} ({f['role']}) = {f['file']} | SHA-256 {f['sha256']}" for f in r['sources'])
     if r['reader_question']:out.append('\nReader question: '+r['reader_question'])
@@ -244,6 +292,14 @@ def readable(r):
     for p in r['inventory']:
         figs=', '.join(p['figure_mentions'])
         out.append(f"{p['id']} | {p['section']} | {p['location']} | {p['kind']}" + (f' | {figs}' if figs else '')+'\n  '+p.get('excerpt',p.get('text','')))
+    for name, chain in r.get('chains', {}).items():
+        cells = chain['path_numbers']
+        out.append(name + ': ' + ' → '.join(
+            stage + ' ' + (','.join(map(str, nums)) or '—') for stage, nums in cells.items()))
+        if chain['first_unbound']:
+            out.append(f"  First unbound: {chain['first_unbound']}; tracing back from conclusion: {chain['first_unbound_from_conclusion']}")
+    if r.get('overlapping_path_numbers'):
+        out.append('Review overlapping selections: ' + ', '.join(f'{a}/{b}' for a,b in r['overlapping_path_numbers']))
     for i,p in enumerate(r['reader_path'],1):
         out.append(f"\n{i}. {p['proposed_role']} [{p['id']} | {p['section']} | {p['location']}]\n{p['text']}")
         if 'selected_quote' in p:
@@ -279,6 +335,8 @@ def main():
     a.add_argument('--beat',dest='beats',nargs=2,metavar=('ROLE','ID'),action='append',default=[])
     a.add_argument('--quote',dest='beats',nargs=3,metavar=('ROLE','ID','LITERAL'),action='append',
                    help='choose a unique exact phrase within a pinned passage; keep full context beside it')
+    a.add_argument('--chains',action='store_true',
+                   help='group --beat/--quote by KEY:stage; stages: ' + ', '.join(STAGES))
     a.add_argument('--order',help='comma-separated, pinned IDs for one contiguous prose span, in proposed order')
     a.add_argument('--full',action='store_true',help='show complete passages in the inventory rather than head/tail excerpts')
     a.add_argument('--section',help='inventory: literal section name, case-insensitive')
@@ -289,6 +347,7 @@ def main():
     try:
         files,points,omitted=inventory([args.manuscript]+args.notes,args.si)
         r=outline(files,points,omitted,args.question,args.beats,args.order,args.full,args.section,args.find,args.offset,args.limit)
+        if args.chains:trace_chains(r)
         print(json.dumps(r,ensure_ascii=False,indent=2) if args.json else readable(r))
     except (ValueError,OSError,zipfile.BadZipFile,ET.ParseError,RuntimeError) as exc:
         print('Storyline preview unavailable: '+str(exc),file=sys.stderr);return 2
