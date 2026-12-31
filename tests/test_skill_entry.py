@@ -18,6 +18,19 @@ class EntryBoundaryTests(unittest.TestCase):
         self.assertIn("no file creation or tool is needed", body)
         self.assertIn("unless the source establishes it", body)
 
+    def test_argument_discoverability_and_local_scope(self):
+        _, meta, body = SKILL.read_text(encoding="utf-8").split("---", 2)
+        description = next(line.removeprefix("description: ") for line in meta.splitlines()
+                           if line.startswith("description: "))
+        for phrase in ("competing mechanisms", "novelty", "mock peer review",
+                       "这个现象怎么解释", "这个机理站得住吗", "缺什么对照", "Discussion怎么写"):
+            self.assertIn(phrase, description)
+        self.assertIn("A request for language-only revision remains local", body)
+        self.assertIn("references/writing-and-evidence.md#scientific-argument", body)
+        self.assertIn("## Scientific argument", (SKILL.parent / "references/writing-and-evidence.md").read_text())
+        self.assertIn("## Establish the question, gap and evidence chain",
+                      (SKILL.parent / "references/storyline.md").read_text())
+
     def test_actual_file_path_is_independent_and_local(self):
         self.assertTrue((SKILL.parent / "references/reviewer-response.md").is_file())
         self.assertTrue((SKILL.parent / "scripts/review_response.py").is_file())
