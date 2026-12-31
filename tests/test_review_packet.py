@@ -29,6 +29,78 @@ class PacketTests(unittest.TestCase):
         q=subprocess.run([sys.executable,"-B",str(SCRIPT),*argv,*([] if astext else ["--json"])],cwd=self.d,capture_output=True,text=True,check=False)
         self.assertEqual(snap(),before)
         return q.returncode,(q.stdout if astext else json.loads(q.stdout))
+    def test_panel_scope_does_not_cross_figures(self):
+        args = ["--panel-facts","facts.json","--panel-caption","excerpt.txt"]
+        record = {"schema":"panel-facts/1","panels":[{"id":"b","n":4,"page":2}]}
+        self.put("facts.json",json.dumps(record))
+        for text in ["Figure 1. (b) n=3. Figure 2. Panel b: n=4.",
+                     "Figure 1. (b) n=3. Figure 2b: n=4.",
+                     "图1。（b）n=3。图2。面板b：n=4。",
+                     "图1。（b）n=3。Fig. S2c: n=4.",
+                     "Figure 1. (b) n=3. Panel b: n=4.",
+                     "图1。（b）n=3。面板b：n=4。"]:
+            self.put("excerpt.txt",text)
+            rc, result = self.probe(args)
+            self.assertEqual(rc,2)
+            self.assertEqual(result["coverage"]["panels"]["compared"],0,text)
+            self.assertFalse(any(f["priority"]=="check_first" for f in result["findings"]))
+        self.put("excerpt.txt","Figure 1. (b) n=4. Panel c: n=3.")
+        rc, result = self.probe(args)
+        self.assertEqual(result["coverage"]["panels"]["compared"],1)
+        self.assertFalse(any(f["priority"]=="check_first" for f in result["findings"]))
+        for level, field in [(record,"figure_id"),(record["panels"][0],"figure_number"),(record,"figure")]:
+            level[field] = "S1"
+            self.put("facts.json",json.dumps(record))
+            self.put("excerpt.txt","Figure 1. (b) n=3.")
+            self.assertEqual(self.probe(args)[1]["findings"][0]["code"],"figure_scope")
+            self.put("excerpt.txt","补充图1。（b）n=3。")
+            self.assertEqual(self.probe(args)[1]["findings"][0]["code"],"panel_n_difference")
+            del level[field]
+
+    def test_explicit_caption_segments(self):
+        args = ["--panel-facts","facts.json","--panel-caption","excerpt.txt"]
+        self.put("facts.json", json.dumps({"schema":"panel-facts/1","panels":[
+            {"id":"b","error_type":"SD","n":4},{"id":"c","error_type":"SEM","n":3}]}))
+        for text in ["Figure 3. (b) Polarization curves. Error bars represent SEM (n = 3). (c) mean ± SEM.",
+                     "图3。（b）极化曲线。误差棒表示 SEM（n = 3）。（c）均值 ± SEM。"]:
+            self.put("excerpt.txt",text)
+            _, report = self.probe(args)
+            flags = [f for f in report["findings"] if f["priority"]=="check_first"]
+            self.assertEqual([f["code"] for f in flags],["panel_error_type_difference","panel_n_difference"])
+            self.assertTrue(all("(b)" in f["message"] for f in flags))
+        for text in ["(b) and (c) Error bars represent SEM.", "(b) SEM. (c) Curves. Error bars represent SD.",
+                     "(b) A. (c) B. Error bars represent SD (n=4)."]:
+            self.put("excerpt.txt",text)
+            rc, report = self.probe(args)
+            self.assertEqual(rc,2)
+            self.assertFalse(any(f["priority"]=="check_first" for f in report["findings"]))
+
+    def test_panel_evidence(self):
+        args = ["--panel-facts","facts.json","--panel-caption","excerpt.txt"]
+        record = {"schema":"panel-facts/1","panels":[
+            {"id":"a","sample":"S1","unit":"mA","error_type":"SD","n":3}]}
+        self.put("facts.json",json.dumps(record))
+        self.put("excerpt.txt","(a) sample: S2; unit: A; mean ± SEM (n=4).")
+        rc, report = self.probe(args)
+        self.assertEqual(rc,2)
+        self.assertEqual({f["code"] for f in report["findings"]},
+                         {"panel_"+k+"_difference" for k in ("sample","unit","error_type","n")})
+        for f in report["findings"]:
+            self.assertIn("panels[0] (a)",f["evidence"][0]["location"])
+            self.assertEqual(f["evidence"][1]["location"],"line 1 (a)")
+        self.put("excerpt.txt","（a）样品：S1；单位：mA；均值 ± 标准差；n=3")
+        self.assertEqual(self.probe(args)[0],0)
+        self.put("excerpt.txt","(a) n=3; n=4; version: v1")
+        rc, report = self.probe(args)
+        self.assertEqual(rc,2)
+        self.assertEqual([f["code"] for f in report["findings"]],["panel_fact_unresolved"]*2)
+        self.put("excerpt.txt","(b) n=4")
+        self.assertEqual(self.probe(args)[1]["coverage"]["panels"]["state"],"partial")
+        self.put("facts.json",'{"schema":"panel-facts/1","panels":[],"panels":[]}')
+        self.assertEqual(self.probe(args)[1]["coverage"]["panels"]["state"],"unavailable")
+        self.assertEqual(self.probe(args+["--check","anchors","--main","received.md"])[1]
+                         ["coverage"]["panels"]["state"],"not_selected")
+
     def test_manual_answer_location_is_not_the_reviewer_question(self):
         self.put("reply.txt", "Reviewer 2\nComment 1: New instrument?\n"
                  "Response:\nWe have not repeated the experiment.\nThe original result is unchanged.\n"

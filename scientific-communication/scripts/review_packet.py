@@ -9,7 +9,7 @@ import sys
 import zipfile
 from xml.etree.ElementTree import ParseError
 
-CHECKS = ("anchors", "response", "keys")
+CHECKS = ("anchors", "response", "keys", "panels")
 LEVELS = ("check_first", "inspect", "coverage")
 READ_ERRORS = (OSError, UnicodeError, ValueError, zipfile.BadZipFile, ParseError, RuntimeError, KeyError)
 LIMITS = ("Text locations, not scientific approval. Quotation presence does not answer a reviewer; "
@@ -17,7 +17,8 @@ LIMITS = ("Text locations, not scientific approval. Quotation presence does not 
 UNASSESSED = ("No general manuscript/SI/caption comparison of sample counts, reported measurements or statistical uncertainty "
               "(e.g., SD versus 95% CI); a narrow reply check is not that audit. For one named result in two originals, "
               "use the separate compare_measurements.py check; see references/quantitative-pairs.md.")
-SCOPES = {"anchors":"explicit numbered figure/table text references",
+SCOPES = {"panels":"explicit single-panel labels against a supplied facts record",
+          "anchors":"explicit numbered figure/table text references",
           "response":"explicit revision quotations and recognized reply statements against located passages; not reviewer adequacy",
           "keys":"explicit written marker meanings for one identified figure, not image interpretation"}
 
@@ -47,11 +48,13 @@ def distinct(paths):
 
 def run(args):
     selected = set(args.check or ())
-    requested = {"anchors": bool(args.main or args.si or args.captions),
+    requested = {"panels": bool(getattr(args, "panel_facts", None) or getattr(args, "panel_caption", None)),
+                 "anchors": bool(args.main or args.si or args.captions),
                  "response": bool(args.reply or args.previous_main or args.previous_si),
                  "keys": bool(args.key_source or args.key_caption or args.legend_svg)}
     if not selected: selected = {k for k, v in requested.items() if v}
-    cov = {k: {"state": "not_selected" if args.check else "not_supplied"} for k in CHECKS}
+    cov = {k: {"state": "not_selected" if args.check else "not_supplied"} for k in CHECKS
+           if k != "panels" or k in selected or requested[k]}
     items = []
     selected_response = None
     # Only current DOCX inputs consumed by both checks; not a global cache or a
@@ -93,7 +96,14 @@ def run(args):
         if name not in selected: continue
         c = cov[name] = {"state": "checked", "scope":SCOPES[name], "limits": []}
         try:
-            if name == "anchors":
+            if name == "panels":
+                if not (args.panel_facts and args.panel_caption):
+                    raise ValueError("need both --panel-facts and --panel-caption")
+                c["files_supplied"] = [str(args.panel_facts), str(args.panel_caption)]
+                distinct([args.panel_facts, args.panel_caption])
+                from review_panel_facts import compare
+                compare(args.panel_facts, args.panel_caption, c, add, ref)
+            elif name == "anchors":
                 pairs = [(k, p) for k, p in (("main", args.main), ("si", args.si)) if p]
                 pairs.extend(("captions", p) for p in args.captions or ())
                 if not pairs: raise ValueError("need a manuscript, SI or caption file")
@@ -269,7 +279,7 @@ class Once(argparse.Action):
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    for key in ("main","si","reply","previous-main","previous-si","key-source","key-caption","legend-svg"):
+    for key in ("main","si","reply","previous-main","previous-si","key-source","key-caption","legend-svg","panel-facts","panel-caption"):
         p.add_argument("--"+key,type=Path,metavar="FILE",action=Once)
     p.add_argument("--captions",type=Path,action="append",metavar="FILE",help="caption sheet(s) for text anchors; repeat for separate files")
     p.add_argument("--check",action="append",choices=CHECKS,help="explicit check, repeat if needed; otherwise infer from supplied roles")
@@ -281,14 +291,14 @@ def main(argv=None):
     if a.point and (not a.reply or (a.check and "response" not in a.check)):
         p.error("--point requires --reply and a selected response check")
     if a.limit<1: p.error("--limit must be positive")
-    if not any(getattr(a,k) for k in ("main","si","captions","reply","previous_main","previous_si","key_source","key_caption","legend_svg")) and not a.check:
+    if not any(getattr(a,k) for k in ("main","si","captions","reply","previous_main","previous_si","key_source","key_caption","legend_svg","panel_facts","panel_caption")) and not a.check:
         p.error("supply the available file roles, or explicitly select a check")
     r=run(a)
     if a.json: print(json.dumps(r,ensure_ascii=False,indent=2))
     else:
         print(r["status"])
         for name,c in r["coverage"].items():
-            metrics=[f"{k}={c[k]}" for k in ("linked","declarations","points","quotes","statements") if k in c]
+            metrics=[f"{k}={c[k]}" for k in ("linked","declarations","points","quotes","statements","panels","compared") if k in c]
             metrics += [f"{k} keys={c[k]['source_keys']}/{c[k]['delivered_keys']} (source/delivered)"
                         for k in ("caption","written_legend") if k in c]
             print(name+": "+c["state"]+(" ("+", ".join(metrics)+")" if metrics else "")+

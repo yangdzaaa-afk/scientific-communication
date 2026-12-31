@@ -26,6 +26,7 @@ For a clear, local wording fix, return the edit directly. For substantial work, 
 
 - To carry an author's exact wording decision across revisions, recheck a [named SVG caption and selected cells](references/caption-revision.md) or a [bookmarked plain Word paragraph](references/word-bookmark-revision.md) against the actual files. For several decisions on one manuscript, use the same guide’s read-only batch check. A fresh preview is not an edit.
 - Figure/plot/TOC/diagram layout, emphasis and reader testing: [visual-design.md](references/visual-design.md).
+- If a panel facts JSON and caption are available, [compare explicit labels](references/packet-review.md#panel-facts) for sample, unit, n and uncertainty (e.g. SD vs SEM). Never infer missing values, count plotted marks or treat a record as proof of the rendered figure.
 - For conflicting written keys in one figure, compare the author’s source, delivered caption and optional SVG text layer using [figure-key-review.md](references/figure-key-review.md); inspect the render before inferring what marks actually convey.
 - For several kinds of checks across manuscript/SI/reply/figure materials, start with the selective [packet review](references/packet-review.md) and inspect the source locations it flags; scientific adequacy and layout need separate review.
 - For a point-by-point reviewer response and revised manuscript/SI, [verify the quoted revisions against the actual files](references/reviewer-response.md); check each requested change separately.
