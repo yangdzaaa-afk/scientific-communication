@@ -1,4 +1,5 @@
 """Read two independent, explicit panel records. No image inference or rewriting."""
+import hashlib
 import json
 import re
 
@@ -57,19 +58,23 @@ def excerpt(text, expected):
     heads = [(n, m) for n, line in enumerate(text)
              for m in FIGURE.finditer(line)]
     if not heads:
-        return not expected
+        return "unverified"
     n, match = heads[0]
     if len(heads) != 1 or any(line.strip() for line in text[:n]) or text[n][:match.start()].strip():
-        return False
+        return "ambiguous"
     found = figure_headings(match[0])[0]["literal"]
     if expected and found != expected:
-        return False
+        return "mismatch"
     tail = text[n][match.end():]
-    # Never discard a compact panel suffix and inherit a later panel marker.
-    if re.match(r"[a-zA-Z]", tail):
-        return False
-    text[n] = re.sub(r"^\s*[.。:：]?\s*", "", tail)
-    return True
+    # Figure 3b: ... identifies b alone; don't discard that suffix.
+    compact = re.fullmatch(r"([a-zA-Z])\s*[.。:：]\s*(.+)", tail)
+    if compact:
+        text[n] = f"({compact[1]}) {compact[2]}"
+    elif re.match(r"[a-zA-Z]", tail):
+        return "ambiguous"
+    else:
+        text[n] = re.sub(r"^\s*[.。:：]?\s*", "", tail)
+    return "matched" if expected else "unverified"
 
 
 def panels(path):
@@ -91,7 +96,25 @@ def panels(path):
             if not valid or (field == "error_type" and value not in ("SD","SE","SEM","CI","ERR")):
                 raise ValueError(f"{key}: invalid panel fact {field}")
         rows[key] = (i, row)
-    return rows, source_figure(data)
+    expected = source_figure(data)
+    # A declaration on one panel does not establish the others' provenance.
+    complete = expected and (any(data.get(k) is not None for k in ("figure", "figure_id", "figure_number"))
+                             or all(any(row.get(k) is not None for k in ("figure", "figure_id", "figure_number"))
+                                    for row in data["panels"]))
+    return rows, expected, complete, data.get("deck_sha256")
+
+
+def deck_identity(deck, expected):
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+        return "missing_digest"
+    if deck.suffix.lower() != ".pptx" or not deck.is_file():
+        raise ValueError("provide a regular .pptx file for --panel-deck")
+    # Only the byte identity is needed, never unzip or run a presentation.
+    digest = hashlib.sha256()
+    with deck.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return "matched" if digest.hexdigest() == expected.lower() else "mismatch"
 
 
 def claims(body):
@@ -121,17 +144,32 @@ def claims(body):
     return values, skipped
 
 
-def compare(facts, caption, coverage, add, ref):
-    rows, expected_figure = panels(facts)
-    coverage.update(panels=len(rows), compared=0)
-    coverage["limits"].append("Explicit claims only. Verify deck version, panel scope and original evidence separately.")
+def compare(facts, caption, coverage, add, ref, deck=None):
+    rows, expected_figure, complete, expected_digest = panels(facts)
+    coverage.update(panels=len(rows), compared=0,
+                    deck_identity="not_requested" if deck is None else "not_checked")
+    coverage["limits"].append("Explicit claims only. No rendered panel or original data verified.")
     lines = {}
     text = read(caption).splitlines()
-    if not excerpt(text, expected_figure):
+    identity = excerpt(text, expected_figure)
+    if identity == "matched" and not complete:
+        identity = "unverified"
+    coverage["figure_identity"] = identity
+    if identity in ("ambiguous", "mismatch"):
         coverage["state"] = "partial"
         add("coverage", "figure_scope", "Need one unambiguous caption for the same figure; no panel comparison.",
-            [ref(facts, "figure identity", expected_figure), ref(caption, "figure identity")])
+            [ref(facts, "figure identity", expected_figure), ref(caption, "figure identity", next((line for line in text if line.strip()), ""))])
         return
+    if identity == "unverified":
+        coverage["limits"].append("Local fields only: manuscript figure identity not verified on both sides.")
+    if deck is not None:
+        coverage["files_supplied"].append(str(deck))
+        status = coverage["deck_identity"] = deck_identity(deck, expected_digest)
+        if status != "matched":
+            coverage["state"] = "partial"
+            add("coverage", "deck_"+status, "Missing or different deck SHA-256; no panel comparison.",
+                [ref(facts, "deck_sha256"), ref(deck)])
+            return
     # A closing, detached statistical sentence may refer to the entire figure.
     segments = [(n, chunk) for n, line in enumerate(text, 1) if line.strip()
                 for chunk in NEXT.split(line)]

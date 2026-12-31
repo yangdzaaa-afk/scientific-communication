@@ -29,6 +29,37 @@ class PacketTests(unittest.TestCase):
         q=subprocess.run([sys.executable,"-B",str(SCRIPT),*argv,*([] if astext else ["--json"])],cwd=self.d,capture_output=True,text=True,check=False)
         self.assertEqual(snap(),before)
         return q.returncode,(q.stdout if astext else json.loads(q.stdout))
+    def test_deck_and_manuscript_identity_are_separate(self):
+        args = ["--panel-facts","facts.json","--panel-caption","excerpt.txt"]
+        self.put("deck.pptx","synthetic byte identity")
+        record = {"schema":"panel-facts/1","panels":[{"id":"b","n":4,"page":1,"figure_id":"3"}],
+                  "deck_sha256": hashlib.sha256((self.d/"deck.pptx").read_bytes()).hexdigest()}
+        self.put("facts.json",json.dumps(record))
+        self.put("excerpt.txt","Figure 4b: n=4.")
+        rc, report = self.probe(args+["--panel-deck","unused.pptx"])
+        self.assertEqual((rc, report["coverage"]["panels"]["compared"]),(2,0))
+        self.assertEqual(report["findings"][0]["code"],"figure_scope")
+        self.assertEqual(report["coverage"]["panels"]["figure_identity"],"mismatch")
+        self.put("excerpt.txt","Figure 3b: n=4.")
+        with_deck = args+["--panel-deck","deck.pptx"]
+        rc, report = self.probe(with_deck)
+        self.assertEqual(rc,0)
+        scope = report["coverage"]["panels"]
+        self.assertEqual((scope["figure_identity"],scope["deck_identity"]),("matched","matched"))
+        self.put("deck.pptx","changed")
+        rc, report = self.probe(with_deck)
+        self.assertEqual((rc, report["coverage"]["panels"]["compared"]),(2,0))
+        self.assertEqual(report["findings"][0]["code"],"deck_mismatch")
+        del record["deck_sha256"]
+        del record["panels"][0]["figure_id"]
+        self.put("facts.json",json.dumps(record))
+        rc, report = self.probe(args+["--panel-deck","unused.pptx"])
+        self.assertEqual((rc, report["findings"][0]["code"]),(2,"deck_missing_digest"))
+        rc, report = self.probe(args)
+        scope = report["coverage"]["panels"]
+        self.assertEqual((rc,scope["compared"],scope["figure_identity"],scope["deck_identity"]),
+                         (0,1,"unverified","not_requested"))
+
     def test_panel_scope_does_not_cross_figures(self):
         args = ["--panel-facts","facts.json","--panel-caption","excerpt.txt"]
         record = {"schema":"panel-facts/1","panels":[{"id":"b","n":4,"page":2}]}

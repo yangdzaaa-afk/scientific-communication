@@ -48,7 +48,8 @@ def distinct(paths):
 
 def run(args):
     selected = set(args.check or ())
-    requested = {"panels": bool(getattr(args, "panel_facts", None) or getattr(args, "panel_caption", None)),
+    requested = {"panels": bool(getattr(args, "panel_facts", None) or getattr(args, "panel_caption", None)
+                                  or getattr(args, "panel_deck", None)),
                  "anchors": bool(args.main or args.si or args.captions),
                  "response": bool(args.reply or args.previous_main or args.previous_si),
                  "keys": bool(args.key_source or args.key_caption or args.legend_svg)}
@@ -102,7 +103,7 @@ def run(args):
                 c["files_supplied"] = [str(args.panel_facts), str(args.panel_caption)]
                 distinct([args.panel_facts, args.panel_caption])
                 from review_panel_facts import compare
-                compare(args.panel_facts, args.panel_caption, c, add, ref)
+                compare(args.panel_facts, args.panel_caption, c, add, ref, getattr(args, "panel_deck", None))
             elif name == "anchors":
                 pairs = [(k, p) for k, p in (("main", args.main), ("si", args.si)) if p]
                 pairs.extend(("captions", p) for p in args.captions or ())
@@ -279,7 +280,7 @@ class Once(argparse.Action):
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    for key in ("main","si","reply","previous-main","previous-si","key-source","key-caption","legend-svg","panel-facts","panel-caption"):
+    for key in ("main","si","reply","previous-main","previous-si","key-source","key-caption","legend-svg","panel-facts","panel-caption","panel-deck"):
         p.add_argument("--"+key,type=Path,metavar="FILE",action=Once)
     p.add_argument("--captions",type=Path,action="append",metavar="FILE",help="caption sheet(s) for text anchors; repeat for separate files")
     p.add_argument("--check",action="append",choices=CHECKS,help="explicit check, repeat if needed; otherwise infer from supplied roles")
@@ -291,14 +292,14 @@ def main(argv=None):
     if a.point and (not a.reply or (a.check and "response" not in a.check)):
         p.error("--point requires --reply and a selected response check")
     if a.limit<1: p.error("--limit must be positive")
-    if not any(getattr(a,k) for k in ("main","si","captions","reply","previous_main","previous_si","key_source","key_caption","legend_svg","panel_facts","panel_caption")) and not a.check:
+    if not any(getattr(a,k) for k in ("main","si","captions","reply","previous_main","previous_si","key_source","key_caption","legend_svg","panel_facts","panel_caption","panel_deck")) and not a.check:
         p.error("supply the available file roles, or explicitly select a check")
     r=run(a)
     if a.json: print(json.dumps(r,ensure_ascii=False,indent=2))
     else:
         print(r["status"])
         for name,c in r["coverage"].items():
-            metrics=[f"{k}={c[k]}" for k in ("linked","declarations","points","quotes","statements","panels","compared") if k in c]
+            metrics=[f"{k}={c[k]}" for k in ("linked","declarations","points","quotes","statements","panels","compared","figure_identity","deck_identity") if k in c]
             metrics += [f"{k} keys={c[k]['source_keys']}/{c[k]['delivered_keys']} (source/delivered)"
                         for k in ("caption","written_legend") if k in c]
             print(name+": "+c["state"]+(" ("+", ".join(metrics)+")" if metrics else "")+
