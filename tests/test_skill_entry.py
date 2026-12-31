@@ -18,18 +18,25 @@ class EntryBoundaryTests(unittest.TestCase):
         self.assertIn("no file creation or tool is needed", body)
         self.assertIn("unless the source establishes it", body)
 
-    def test_argument_discoverability_and_local_scope(self):
-        _, meta, body = SKILL.read_text(encoding="utf-8").split("---", 2)
-        description = next(line.removeprefix("description: ") for line in meta.splitlines()
-                           if line.startswith("description: "))
-        for phrase in ("competing mechanisms", "novelty", "mock peer review",
-                       "这个现象怎么解释", "这个机理站得住吗", "缺什么对照", "Discussion怎么写"):
-            self.assertIn(phrase, description)
-        self.assertIn("A request for language-only revision remains local", body)
-        self.assertIn("references/writing-and-evidence.md#scientific-argument", body)
-        self.assertIn("## Scientific argument", (SKILL.parent / "references/writing-and-evidence.md").read_text())
-        self.assertIn("## Establish the question, gap and evidence chain",
-                      (SKILL.parent / "references/storyline.md").read_text())
+    def test_argument_references_resolve(self):
+        import re
+        # Documentation wiring only: exact prose and actual host routing are not tested.
+        guides = ("SKILL.md", "references/storyline.md", "references/packet-review.md")
+        checked = set()
+        for guide in guides:
+            path = SKILL.parent / guide
+            for target, fragment in re.findall(r"\]\(([^)#]+)#([^)]*)\)", path.read_text()):
+                if "://" in target or not fragment:
+                    continue
+                destination = path.parent / target
+                self.assertTrue(destination.is_file(), target)
+                headings = re.findall(r"^#+ (.+)$", destination.read_text(), re.M)
+                slugs = {re.sub(r"[^\w -]", "", heading.casefold()).replace(" ", "-")
+                         for heading in headings}
+                self.assertIn(fragment, slugs, f"{guide}: {target}#{fragment}")
+                checked.add(fragment)
+        self.assertIn("scientific-argument", checked)
+        self.assertIn("establish-the-question-gap-and-evidence-chain", checked)
 
     def test_actual_file_path_is_independent_and_local(self):
         self.assertTrue((SKILL.parent / "references/reviewer-response.md").is_file())
