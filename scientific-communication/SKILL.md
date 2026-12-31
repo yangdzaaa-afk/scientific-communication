@@ -1,6 +1,6 @@
 ---
 name: scientific-communication
-description: Draft and edit scientific prose in English or Chinese (起草、轻润色、整段重写), and review communication in manuscripts, SI, figures, abstracts, research slides and web content. Use for research questions and gaps, novelty, experimental-design logic, competing mechanisms, controls, interpretation, Results/Discussion and mock peer review (课题漏洞、创新性、这几个问题都答到了吗、这个现象怎么解释、这个机理站得住吗、Discussion怎么写、缺什么对照), reviewer responses checked against Results/manuscript/SI (审稿回复、正文与 SI 证据核对), evidence-to-claim and figure-caption-text alignment, author voice, scientific storytelling and readable design. Not a plotting, document-formatting, raw-data processing or experimental-analysis engine; use the chosen tools for those tasks.
+description: Draft and edit scientific prose in English or Chinese (起草、轻润色、整段重写), and review communication in manuscripts, SI, figures (apparatus and mechanism diagrams, 装置图、机理图、参考图复刻与局部改图审查), abstracts, research slides and web content. Use for research questions and gaps, novelty, experimental-design logic, competing mechanisms, controls, interpretation, Results/Discussion and mock peer review (课题漏洞、创新性、这几个问题都答到了吗、这个现象怎么解释、这个机理站得住吗、Discussion怎么写、缺什么对照), reviewer responses checked against Results/manuscript/SI (审稿回复、正文与 SI 证据核对), evidence-to-claim and figure-caption-text alignment, author voice, scientific storytelling and readable design. Not a plotting, document-formatting, raw-data processing or experimental-analysis engine; use the chosen tools for those tasks.
 ---
 
 # Scientific communication
@@ -25,6 +25,7 @@ For a clear, local wording fix, return the edit directly. For substantial work, 
 ## Select the relevant reference
 
 - To carry an author's exact wording decision across revisions, recheck a [named SVG caption and selected cells](references/caption-revision.md) or a [bookmarked plain Word paragraph](references/word-bookmark-revision.md) against the actual files. For several decisions on one manuscript, use the same guide’s read-only batch check. A fresh preview is not an edit.
+- For apparatus or mechanism references, redraw briefs, local edits and captions, [trace the diagram](references/visual-design.md#trace-the-diagram) before suggesting changes.
 - Figure/plot/TOC/diagram layout, emphasis and reader testing: [visual-design.md](references/visual-design.md).
 - If a panel facts JSON and caption are available, [compare explicit labels](references/packet-review.md#panel-facts) for sample, unit, n and uncertainty (e.g. SD vs SEM). Never infer missing values, count plotted marks or treat a record as proof of the rendered figure.
 - For conflicting written keys in one figure, compare the author’s source, delivered caption and optional SVG text layer using [figure-key-review.md](references/figure-key-review.md); inspect the render before inferring what marks actually convey.
